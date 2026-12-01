@@ -61,10 +61,10 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> {
         body: {'task': 'gemini_chat', 'prompt': text, 'history': history});
       if (response.status < 200 || response.status >= 300 || response.data is! Map) {
         final data = response.data;
-        throw Exception(data is Map ? (data['error'] ?? 'Gemini request failed').toString() : 'Gemini request failed (${response.status})');
+        throw Exception(data is Map ? (data['error'] ?? 'PixelMagic AI request failed').toString() : 'PixelMagic AI request failed (${response.status})');
       }
       final answer = (response.data['text'] ?? '').toString().trim();
-      if (answer.isEmpty) throw Exception('Gemini returned an empty answer.');
+      if (answer.isEmpty) throw Exception('PixelMagic AI returned an empty answer.');
       if (mounted) setState(() => messages.add({'role': 'model', 'text': answer}));
       await _saveHistory();
     } catch (e) {
@@ -87,7 +87,7 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Gemini AI Chat'), actions: [
+    appBar: AppBar(title: const Text('PixelMagic AI Chat Assistant'), actions: [
       IconButton(tooltip: 'New chat', onPressed: busy ? null : _newChat, icon: const Icon(Icons.add_comment_outlined)),
     ]),
     body: Column(children: [
@@ -96,7 +96,7 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> {
           mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.auto_awesome, size: 54, color: Color(0xFF55DCCB)),
             SizedBox(height: 14),
-            Text('Ask Gemini anything', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text('Ask PixelMagic AI anything', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             SizedBox(height: 6),
             Text('Chat in Hindi or English. Your recent conversation is saved on this device.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
           ],
@@ -118,7 +118,7 @@ class _GeminiChatScreenState extends State<GeminiChatScreen> {
       SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(child: TextField(controller: input, minLines: 1, maxLines: 5, maxLength: 8000,
-            decoration: const InputDecoration(hintText: 'Message Gemini…', counterText: '', contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
+            decoration: const InputDecoration(hintText: 'Message PixelMagic AI…', counterText: '', contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
             onSubmitted: (_) => _send())),
           const SizedBox(width: 4),
           VoicePromptButton(

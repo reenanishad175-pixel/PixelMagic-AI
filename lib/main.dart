@@ -541,7 +541,7 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 24),
       const Text('Creative tools', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       const SizedBox(height: 12),
-      _utilityBar(context, 'Gemini AI Chat', 'Chat with Gemini in Hindi or English', Icons.chat_bubble_outline,
+      _utilityBar(context, 'PixelMagic AI Chat Assistant', 'Chat with PixelMagic AI in Hindi or English', Icons.chat_bubble_outline,
         () => const GeminiChatScreen()),
       const SizedBox(height: 8),
       _utilityBar(context, 'AI Creative Studio', 'FAL AI images, AI reels and animate uploaded photos', Icons.auto_awesome,

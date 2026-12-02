@@ -1,5 +1,4 @@
 // ignore_for_file: deprecated_member_use
-
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -12,352 +11,123 @@ import 'local_downloads.dart';
 import 'package:gal/gal.dart';
 import 'voice_prompt_button.dart';
 
+class _StudioModel {
+ final String id,label,provider;
+ final List<int> durations;
+ final List<String> resolutions;
+ const _StudioModel(this.id,this.label,this.provider,this.durations,this.resolutions);
+}
+const _models=< _StudioModel>[
+ _StudioModel('ltx-2.5','LTX 2.5 · Magic Hour','magic_hour',List<int>.generate(60,(i)=>i+1),['480p','720p','1080p']),
+ _StudioModel('minimax-h3','MiniMax H3 · Magic Hour','magic_hour',List<int>.generate(30,(i)=>i+1),['480p','720p','1080p']),
+ _StudioModel('kling-3.0','Kling 3.0 · Magic Hour','magic_hour',List<int>.generate(13,(i)=>i+3),['720p','1080p','4k']),
+ _StudioModel('seedance-2.0-mini','Seedance 2.0 Mini · Magic Hour','magic_hour',List<int>.generate(12,(i)=>i+4),['480p','720p']),
+ _StudioModel('wan-3.0','Wan 3.0 · Magic Hour','magic_hour',List<int>.generate(29,(i)=>i+2),['480p','720p','1080p']),
+ _StudioModel('seedance-1.5','Seedance 1.5 · Magic Hour','magic_hour',List<int>.generate(9,(i)=>i+4),['480p','720p','1080p']),
+ _StudioModel('veo3.1-lite','Veo 3.1 Lite · Magic Hour','magic_hour',[4,6,8,16,24,32,40,48,56],['720p','1080p']),
+ _StudioModel('minimax-h3-max-turbo','MiniMax H3 Max Turbo · fal.ai','fal_video',[5,6,10],['768p']),
+ _StudioModel('grok-imagine-video','Grok Imagine Video · fal.ai','fal_video',[6],['480p','720p']),
+ _StudioModel('heygen-video','HeyGen Video · fal.ai','fal_video',List<int>.generate(11,(i)=>i+5),['480p','768p','1080p','2k']),
+];
+
 class PixelMagicAiStudio extends StatefulWidget {
-  final String initialTask;
-  const PixelMagicAiStudio({super.key, this.initialTask = 'image'});
-  @override
-  State<PixelMagicAiStudio> createState() => _PixelMagicAiStudioState();
+ final String initialTask;
+ const PixelMagicAiStudio({super.key,this.initialTask='image'});
+ @override State<PixelMagicAiStudio> createState()=>_PixelMagicAiStudioState();
 }
 class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
-  final prompt = TextEditingController();
-  final ImagePicker picker = ImagePicker();
-  XFile? sourcePhoto;
-  late String task;
-  int videoDuration = 5;
-  bool busy = false;
-  bool saving = false;
-  String? error, imageUrl, stage, videoUrl;
-  Uint8List? geminiImageBytes;
-  String? geminiStatus;
-  VideoPlayerController? video;
-
-  @override
-  void initState() {
-    super.initState();
-    task = widget.initialTask;
-    checkGemini();
-  }
-
-  Future<void> checkGemini() async {
-    try {
-      final response = await Supabase.instance.client.functions.invoke('pixelmagic-ai', body: {'action': 'gemini_check'});
-      final data = response.data;
-      if (mounted) { setState(() => geminiStatus = response.status == 200 && data is Map && data['configured'] == true
-          ? 'Gemini API key configured; quota is checked when generating.' : 'Gemini API key is missing from this Supabase project. Check the secret name and project.'); }
-    } catch (_) {
-      if (mounted) setState(() => geminiStatus = 'Gemini server check failed. Please try again.');
-    }
-  }
-
-  Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
-    final response = await Supabase.instance.client.functions.invoke('pixelmagic-ai', body: body);
-    if (response.status < 200 || response.status >= 300) {
-      final data = response.data;
-      throw Exception(data is Map ? (data['error'] ?? 'AI request failed').toString() : 'AI request failed (${response.status})');
-    }
-    if (response.data is! Map) throw Exception('Unexpected AI service response.');
-    return Map<String, dynamic>.from(response.data as Map);
-  }
-  Future<void> chooseSourcePhoto() async {
-    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
-    if (picked != null && mounted) setState(() => sourcePhoto = picked);
-  }
-
-  Future<int?> loadCoinBalance() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return null;
-    final row = await Supabase.instance.client.from('user_credits')
-        .select('balance').eq('user_id', user.id).maybeSingle();
-    return row == null ? 0 : (row['balance'] as num).toInt();
-  }
-
-  Future<void> generate() async {
-    if (busy || prompt.text.trim().length < 3) return;
-    if (task == 'image_to_video' && sourcePhoto == null) {
-      setState(() => error = 'Choose a photo first, then describe how it should move.');
-      return;
-    }
-    setState(() { busy = true; error = null; imageUrl = null; videoUrl = null; geminiImageBytes = null; stage = 'Preparing secure AI request…'; });
-    await video?.dispose(); video = null;
-    String? inputObjectPath;
-    bool geminiCreditClaimed = false;
-    String? geminiReservationId;
-    try {
-      if (task == 'gemini_image') {
-        setState(() => stage = 'Checking free image / wallet coin…');
-        final claim = await Supabase.instance.client.rpc('claim_gemini_image_credit');
-        if (claim is! Map || claim['reservation_id'] == null) {
-          throw Exception('Could not reserve the Gemini image credit. Please try again.');
-        }
-        geminiReservationId = claim['reservation_id'].toString();
-        geminiCreditClaimed = true;
-        setState(() => stage = 'Generating image with Gemini…');
-        final result = await _call({'task': 'gemini_image', 'prompt': prompt.text.trim()});
-        final encoded = result['image_base64']?.toString();
-        if (encoded == null || encoded.isEmpty) throw Exception('Gemini did not return an image.');
-        final bytes = base64Decode(encoded);
-        if (mounted) setState(() { geminiImageBytes = bytes; stage = 'Generation complete'; });
-        try {
-          await Supabase.instance.client.rpc('complete_gemini_image_credit', params: {
-            'p_reservation_id': geminiReservationId,
-          });
-        } catch (_) {}
-        geminiCreditClaimed = false;
-        return;
-      }
-      final requestBody = <String, dynamic>{
-        'task': task,
-        'prompt': prompt.text.trim(),
-        'action': 'submit',
-      };
-      if (task == 'video' || task == 'image_to_video') {
-        requestBody['duration'] = videoDuration.toString();
-      }
-      if (task == 'image_to_video') {
-        final user = Supabase.instance.client.auth.currentUser;
-        if (user == null) throw Exception('Please sign in again before generating a video.');
-        final extension = sourcePhoto!.path.toLowerCase().endsWith('.png') ? 'png'
-            : sourcePhoto!.path.toLowerCase().endsWith('.webp') ? 'webp' : 'jpg';
-        final contentType = extension == 'png' ? 'image/png'
-            : extension == 'webp' ? 'image/webp' : 'image/jpeg';
-        inputObjectPath = '${user.id}/photo_${DateTime.now().millisecondsSinceEpoch}.$extension';
-        await Supabase.instance.client.storage
-            .from('photo-to-video-inputs')
-            .uploadBinary(
-              inputObjectPath,
-              await sourcePhoto!.readAsBytes(),
-              fileOptions: FileOptions(contentType: contentType, upsert: false),
-            );
-        requestBody['image_url'] = await Supabase.instance.client.storage
-            .from('photo-to-video-inputs')
-            .createSignedUrl(inputObjectPath, 3600);
-      }
-      final submitted = await _call(requestBody);
-      final id = submitted['request_id']?.toString();
-      if (id == null || id.isEmpty) throw Exception('AI provider did not return a request ID.');
-      Map<String, dynamic>? status;
-      for (var i = 0; i < 90; i++) {
-        await Future.delayed(const Duration(seconds: 4));
-        status = await _call({'task': task, 'action': 'status', 'request_id': id});
-        final state = (status['status'] ?? '').toString().toUpperCase();
-        if (state == 'COMPLETED') break;
-        if (state == 'FAILED' || state == 'CANCELLED') throw Exception(status['error']?.toString() ?? 'AI generation failed.');
-        if (mounted) setState(() => stage = 'Generating with AI… (${i + 1}/90)');
-      }
-      if ((status?['status'] ?? '').toString().toUpperCase() != 'COMPLETED') throw Exception('Generation timed out. Try again.');
-      if (mounted) setState(() => stage = 'Loading generated result…');
-      final result = await _call({'task': task, 'action': 'result', 'request_id': id});
-      if (task == 'image') {
-        final images = result['images'];
-        final url = images is List && images.isNotEmpty ? images.first['url']?.toString() : null;
-        if (url == null) throw Exception('Image URL was not returned.');
-        if (mounted) setState(() => imageUrl = url);
-      } else {
-        final data = result['video'];
-        final url = data is Map ? data['url']?.toString() : null;
-        if (url == null) throw Exception('Video URL was not returned.');
-        final player = VideoPlayerController.networkUrl(Uri.parse(url));
-        await player.initialize();
-        if (!mounted) { await player.dispose(); return; }
-        setState(() { video = player; videoUrl = url; });
-      }
-      if (mounted) setState(() => stage = 'Generation complete');
-    } catch (e) {
-      if (geminiCreditClaimed) {
-        try {
-          await Supabase.instance.client.rpc('refund_gemini_image_credit', params: {'p_reservation_id': geminiReservationId});
-        } catch (_) {}
-        geminiCreditClaimed = false;
-      }
-      final message = e.toString().replaceFirst('Exception: ', '');
-      final lowerMessage = message.toLowerCase();
-      final friendlyMessage = lowerMessage.contains('exhausted balance') || lowerMessage.contains('user is locked')
-          ? 'FAL AI balance is exhausted. Please top up your FAL account at fal.ai/dashboard/billing, then try again.'
-          : (lowerMessage.contains('limit: 0') || lowerMessage.contains('quota') || lowerMessage.contains('resource_exhausted'))
-              ? 'Gemini image quota is currently unavailable for this API key. Your free image / coin has been restored. Please enable Gemini API billing or wait for quota to become available.'
-              : message;
-      if (mounted) setState(() => error = friendlyMessage);
-    } finally {
-      if (inputObjectPath != null) {
-        try {
-          await Supabase.instance.client.storage.from('photo-to-video-inputs').remove([inputObjectPath]);
-        } catch (_) {}
-      }
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> saveResult() async {
-    if (saving) return;
-    final url = imageUrl ?? videoUrl;
-    final bytes = geminiImageBytes;
-    if (url == null && bytes == null) return;
-    setState(() => saving = true);
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final folder = Directory('${dir.path}/PixelMagicDownloads');
-      if (!await folder.exists()) await folder.create(recursive: true);
-      final extension = (imageUrl != null || bytes != null) ? 'png' : 'mp4';
-      final path = '${folder.path}/PixelMagic_AI_${DateTime.now().millisecondsSinceEpoch}.$extension';
-      if (bytes != null) {
-        await File(path).writeAsBytes(bytes, flush: true);
-      } else {
-        final request = await HttpClient().getUrl(Uri.parse(url!));
-        final response = await request.close();
-        if (response.statusCode < 200 || response.statusCode >= 300) throw Exception('Could not download generated media.');
-        await response.pipe(File(path).openWrite());
-      }
-      await LocalDownloads.registerFile(path, mediaType: extension == 'png' ? 'image' : 'video');
-      var gallerySaved = false;
-      try {
-        await Gal.requestAccess();
-        if (extension == 'png') {
-          await Gal.putImage(path);
-        } else {
-          await Gal.putVideo(path);
-        }
-        gallerySaved = true;
-      } catch (_) {}
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(gallerySaved
-              ? 'Downloaded to your Gallery and PixelMagic Downloads.'
-              : 'Saved in PixelMagic Downloads. Allow Photos/Videos access to also save to Gallery.'),
-        ));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e')));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  Widget _taskChip(String value, String label, IconData icon) => ChoiceChip(
-    avatar: Icon(icon, size: 18),
-    label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-    selected: task == value,
-    onSelected: busy ? null : (_) => setState(() {
-      task = value;
-      imageUrl = null;
-      videoUrl = null;
-      geminiImageBytes = null;
-      error = null;
-      video?.dispose();
-      video = null;
-    }),
-  );
-
-  @override
-  void dispose() { prompt.dispose(); video?.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.initialTask == 'gemini_image' ? 'Gemini AI Image Generator' : 'AI Creative Studio')),
-    body: ListView(padding: const EdgeInsets.all(18), children: [
-      const Text('Create with AI', style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
-      const Text('Describe your idea and let PixelMagic create it with AI.'),
-      const SizedBox(height: 18),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: widget.initialTask == 'gemini_image'
-              ? [
-                  _taskChip('gemini_image', 'Gemini Image Generator', Icons.auto_awesome),
-                ]
-              : [
-                  _taskChip('image', 'FAL AI Image', Icons.image_outlined),
-                  const SizedBox(width: 8),
-                  _taskChip('video', 'Text to AI Reel', Icons.movie_outlined),
-                  const SizedBox(width: 8),
-                  _taskChip('image_to_video', 'Animate Photo (Upload File)', Icons.motion_photos_auto),
-                ],
-        ),
-      ),
-      if (task == 'image_to_video') ...[
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: busy ? null : chooseSourcePhoto,
-          icon: const Icon(Icons.add_photo_alternate),
-          label: Text(sourcePhoto == null ? 'Choose photo to animate' : 'Change source photo'),
-        ),
-        if (sourcePhoto != null)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Image.file(File(sourcePhoto!.path), height: 220, fit: BoxFit.contain),
-          ),
-      ],
-      if (task == 'video' || task == 'image_to_video') ...[
-        const SizedBox(height: 14),
-        const Text('Video duration', style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 5, label: Text('5 sec')),
-            ButtonSegment(value: 10, label: Text('10 sec')),
-          ],
-          selected: {videoDuration},
-          onSelectionChanged: busy ? null : (values) => setState(() => videoDuration = values.first),
-        ),
-        const SizedBox(height: 8),
-        const Text('Longer durations are not supported by the current Kling 2.1 Standard endpoint.', style: TextStyle(color: Colors.white54, fontSize: 11)),
-      ],
-      const SizedBox(height: 14),
-      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Expanded(child: TextField(
-          controller: prompt,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 2000,
-          decoration: InputDecoration(
-            labelText: (task == 'image' || task == 'gemini_image') ? 'Describe the image'
-                : task == 'image_to_video' ? 'Describe how the photo should move'
-                : 'Describe your reel',
-          ),
-        )),
-        VoicePromptButton(
-          enabled: !busy,
-          onRecognized: (words) {
-            prompt.value = TextEditingValue(
-              text: words,
-              selection: TextSelection.collapsed(offset: words.length),
-            );
-          },
-        ),
-      ]),
-      FutureBuilder<int?>(
-        future: loadCoinBalance(),
-        builder: (context, snapshot) => Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: const Color(0xFF111F2B), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF254D50))),
-          child: Row(children: [
-            const Icon(Icons.account_balance_wallet_outlined, color: Color(0xFFFFD479)),
-            const SizedBox(width: 8),
-            const Expanded(child: Text('Available AI Coins', style: TextStyle(fontWeight: FontWeight.w600))),
-            Text(snapshot.hasError ? '—' : snapshot.hasData ? '${snapshot.data ?? 0}' : '…', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF55DCCB))),
-          ]),
-        ),
-      ),
-      if (task == 'gemini_image') const Text('First Gemini image is free per account. Each later Gemini image uses 1 AI coin. Coins are restored automatically if generation fails.', style: TextStyle(color: Colors.white54, fontSize: 11)),
-      if (task != 'gemini_image') const Text('Provider usage limits or charges may apply to FAL AI generations.', style: TextStyle(color: Colors.white54, fontSize: 11)),
-      const SizedBox(height: 8),
-      FilledButton.icon(
-        onPressed: busy ? null : generate,
-        icon: const Icon(Icons.auto_awesome),
-        label: Text(busy ? 'Generating…'
-            : task == 'image' ? 'Generate AI Image'
-            : task == 'gemini_image' ? 'Generate Gemini Image'
-            : task == 'image_to_video' ? 'Animate Photo to Video'
-            : 'Generate AI Reel'),
-      ),
-      if (busy) ...[const SizedBox(height: 16), const LinearProgressIndicator(), if (stage != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(stage!))],
-      if (error != null) Padding(padding: const EdgeInsets.only(top: 14), child: Text(error!, style: const TextStyle(color: Colors.redAccent))),
-      if (geminiImageBytes != null) ...[const SizedBox(height: 18), ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(geminiImageBytes!, fit: BoxFit.contain)), FilledButton.icon(onPressed: saving ? null : saveResult, icon: const Icon(Icons.download), label: Text(saving ? 'Downloading…' : 'Download image'))],
-      if (imageUrl != null) ...[const SizedBox(height: 18), ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(imageUrl!, errorBuilder: (_, __, ___) => const Text('Could not load generated image.'))), FilledButton.icon(onPressed: saving ? null : saveResult, icon: const Icon(Icons.download), label: Text(saving ? 'Downloading…' : 'Download image')), SelectableText(imageUrl!, style: const TextStyle(fontSize: 11))],
-      if (video != null && video!.value.isInitialized) ...[const SizedBox(height: 18), AspectRatio(aspectRatio: video!.value.aspectRatio, child: VideoPlayer(video!)), FilledButton.tonalIcon(onPressed: () => setState(() => video!.value.isPlaying ? video!.pause() : video!.play()), icon: Icon(video!.value.isPlaying ? Icons.pause : Icons.play_arrow), label: const Text('Play / Pause')), FilledButton.icon(onPressed: saving ? null : saveResult, icon: const Icon(Icons.download), label: Text(saving ? 'Downloading…' : 'Download video'))],
-      if (geminiStatus != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(geminiStatus!, style: TextStyle(fontSize: 12, color: geminiStatus?.startsWith('Gemini API key configured') == true ? Colors.greenAccent : Colors.orangeAccent))),
-      const SizedBox(height: 14),
-      const Text('Gemini and FAL AI generations may have provider usage limits or charges.', style: TextStyle(color: Colors.white54, fontSize: 12)),
-    ]),
-  );
+ final prompt=TextEditingController();
+ final picker=ImagePicker();
+ XFile? photo,videoFile;
+ late String task;
+ String modelId='ltx-2.5',resolution='480p';
+ int duration=5;
+ bool busy=false,saving=false;
+ String? error,stage,imageUrl;
+ Uint8List? imageBytes;
+ VideoPlayerController? player;
+ Map<String,dynamic> config={};
+ _StudioModel get model=>_models.firstWhere((m)=>m.id==modelId);
+ @override void initState(){super.initState();task=widget.initialTask=='gemini_image'?'image':widget.initialTask;_checkConfig();}
+ Future<void> _checkConfig() async {try{final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:{'action':'config_check'});if(mounted&&r.data is Map)setState(()=>config=Map<String,dynamic>.from(r.data));}catch(_){}}
+ Future<Map<String,dynamic>> _call(Map<String,dynamic> b) async {final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:b);if(r.status<200||r.status>=300){final d=r.data;throw Exception(d is Map?(d['error']??'AI request failed').toString():'AI request failed ('+r.status.toString()+')');}if(r.data is! Map)throw Exception('Unexpected AI response.');return Map<String,dynamic>.from(r.data as Map);}
+ Future<void> _pickPhoto() async {final f=await picker.pickImage(source:ImageSource.gallery,imageQuality:90);if(f!=null&&mounted)setState(()=>photo=f);}
+ Future<void> _pickVideo() async {final f=await picker.pickVideo(source:ImageSource.gallery);if(f!=null&&mounted)setState(()=>videoFile=f);}
+ Future<String> _upload(XFile f,String prefix) async {final u=Supabase.instance.client.auth.currentUser;if(u==null)throw Exception('Please sign in again.');final e=f.path.split('.').last.toLowerCase();final ext=RegExp(r'^[a-z0-9]{2,5}$').hasMatch(e)?e:'bin';final path=u.id+'/'+prefix+'_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;final mime=f.mimeType??(ext=='png'?'image/png':ext=='mp4'?'video/mp4':'application/octet-stream');await Supabase.instance.client.storage.from('photo-to-video-inputs').uploadBinary(path,await f.readAsBytes(),fileOptions:FileOptions(contentType:mime,upsert:false));return await Supabase.instance.client.storage.from('photo-to-video-inputs').createSignedUrl(path,3600);}
+ Future<void> _pollFal(String id,String taskName) async {Map<String,dynamic>? s;for(var i=0;i<120;i++){await Future.delayed(const Duration(seconds:3));s=await _call({'task':taskName,'action':'status','request_id':id});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED')break;if(st=='FAILED'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Image editing failed.');if(mounted)setState(()=>stage='Photo edit हो रहा है… '+(i+1).toString()+'/120');}if((s?['status']??'').toString().toUpperCase()!='COMPLETED')throw Exception('Photo edit timed out.');final r=await _call({'task':taskName,'action':'result','request_id':id});final list=r['images'];final url=list is List&&list.isNotEmpty?list.first['url']?.toString():null;if(url==null)throw Exception('Edited image URL नहीं मिला।');if(mounted)setState(()=>imageUrl=url);}
+ Future<void> _generate() async {
+  if(busy||prompt.text.trim().length<3)return;
+  if(task=='photo'&&photo==null){setState(()=>error='पहले photo चुनें।');return;}
+  if(task=='edit_video'&&videoFile==null){setState(()=>error='पहले edit करने के लिए video चुनें।');return;}
+  setState(()=>{busy=true;error=null;imageUrl=null;imageBytes=null;stage='Secure request तैयार हो रही है…';});
+  await player?.dispose();player=null;String? requestTask;
+  try{
+   if(task=='image'){
+    if(photo==null){setState(()=>stage='Cloudflare FLUX image बना रहा है…');final r=await _call({'task':'cloudflare_image','prompt':prompt.text.trim()});final b=r['image_base64']?.toString()??'';if(b.isEmpty)throw Exception('Cloudflare ने image नहीं लौटाई।');if(mounted)setState(()=>imageBytes=base64Decode(b));}
+    else{setState(()=>stage='Photo upload और edit…');final signed=await _upload(photo!,'edit_photo');final r=await _call({'task':'image_edit','prompt':prompt.text.trim(),'image_url':signed});final id=r['request_id']?.toString();if(id==null)throw Exception('Photo editor ने request ID नहीं लौटाई।');await _pollFal(id,'image_edit');}
+    return;
+   }
+   final isPhoto=task=='photo',isEdit=task=='edit_video';
+   String? mediaUrl;
+   if(isPhoto||isEdit){setState(()=>stage='Media secure storage में upload हो रहा है…');mediaUrl=await _upload(isPhoto?photo!:videoFile!,isPhoto?'reel_photo':'edit_video');}
+   requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
+   final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'};
+   if(isPhoto)body['image_url']=mediaUrl;if(isEdit)body['video_url']=mediaUrl;
+   final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
+   Map<String,dynamic>? s;
+   for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}
+   if(!['COMPLETED','COMPLETE'].contains((s?['status']??'').toString().toUpperCase()))throw Exception('Generation timeout. बाद में फिर कोशिश करें।');
+   final result=await _call({'task':requestTask,'action':'result','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});
+   final url=requestTask=='magic_hour'?result['video_url']?.toString():(result['video'] is Map?result['video']['url']?.toString():null);
+   if(url==null||url.isEmpty)throw Exception('Generated video URL नहीं मिला।');
+   final p=VideoPlayerController.networkUrl(Uri.parse(url));await p.initialize();if(!mounted){await p.dispose();return;}setState(()=>player=p);
+  }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> _save() async {
+  if(saving)return;final bytes=imageBytes;final url=imageUrl??(player!=null?player!.dataSource:null);if(bytes==null&&url==null)return;setState(()=>saving=true);
+  try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=(bytes!=null||imageUrl!=null)?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:ext=='png'?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
+ }
+ void _setTask(String v){if(busy)return;setState(()=>{task=v;error=null;imageUrl=null;imageBytes=null;photo=null;videoFile=null;player?.dispose();player=null;});}
+ @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('AI Creative Studio')),body:ListView(padding:const EdgeInsets.all(16),children:[
+  const Text('Create with AI',style:TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
+  const SizedBox(height:6),const Text('Image बनाएं, photo को reel में बदलें या अपने video को AI से edit करें।'),
+  const SizedBox(height:16),
+  Wrap(spacing:8,runSpacing:8,children:[
+   ChoiceChip(avatar:const Icon(Icons.image_outlined,size:18),label:const Text('Generate Image · Text to Image'),selected:task=='image',onSelected:busy?null:(_)=>_setTask('image')),
+   ChoiceChip(avatar:const Icon(Icons.movie_outlined,size:18),label:const Text('Text to Reel'),selected:task=='text',onSelected:busy?null:(_)=>_setTask('text')),
+   ChoiceChip(avatar:const Icon(Icons.photo_camera_back,size:18),label:const Text('Photo to Reel'),selected:task=='photo',onSelected:busy?null:(_)=>_setTask('photo')),
+   ChoiceChip(avatar:const Icon(Icons.video_settings,size:18),label:const Text('Edit Existing Video'),selected:task=='edit_video',onSelected:busy?null:(_)=>_setTask('edit_video')),
+  ]),
+  if(task=='image')...[
+   const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:_pickPhoto,icon:const Icon(Icons.add_photo_alternate),label:Text(photo==null?'अपनी photo upload करके edit करें (optional)':'Photo selected · Change')),
+   if(photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
+   const Text('Photo upload नहीं करेंगे तो Cloudflare FLUX.1 से नई image बनेगी।',style:TextStyle(fontSize:12,color:Colors.white60)),
+  ],
+  if(task=='photo'||task=='edit_video')...[
+   const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:(task=='photo'?_pickPhoto:_pickVideo),icon:Icon(task=='photo'?Icons.add_photo_alternate:Icons.video_file),label:Text(task=='photo'?(photo==null?'Photo चुनें':'Photo selected · Change'):(videoFile==null?'Edit करने के लिए video चुनें':'Video selected · Change'))),
+   if(task=='photo'&&photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
+   if(task=='edit_video'&&videoFile!=null)Text(videoFile!.name,style:const TextStyle(color:Colors.white70)),
+  ],
+  if(task!='image')...[
+   const SizedBox(height:14),const Text('AI Model',style:TextStyle(fontWeight:FontWeight.w700)),
+   DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null)setState(()=>{modelId=v;duration=model.durations.contains(duration)?duration:model.durations.first;resolution=model.resolutions.first;});}),
+   const SizedBox(height:12),const Text('Supported duration',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
+   Wrap(spacing:6,runSpacing:6,children:model.durations.map((d)=>ChoiceChip(label:Text(d.toString()+'s'),selected:duration==d,onSelected:busy?null:(_)=>setState(()=>duration=d))).toList()),
+   const SizedBox(height:12),const Text('Resolution',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
+   SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v)=>setState(()=>resolution=v.first)),
+  ],
+  const SizedBox(height:14),
+  Row(crossAxisAlignment:CrossAxisAlignment.end,children:[Expanded(child:TextField(controller:prompt,minLines:3,maxLines:6,maxLength:2000,decoration:InputDecoration(labelText:task=='image'?(photo==null?'Describe the image':'Photo में क्या बदलना है?'):task=='photo'?'Photo में कैसी movement चाहिए?':task=='edit_video'?'Video में क्या बदलना है?':'Describe your reel'))),VoicePromptButton(enabled:!busy,onRecognized:(w){prompt.value=TextEditingValue(text:w,selection:TextSelection.collapsed(offset:w.length));})]),
+  const SizedBox(height:10),
+  if(config.isNotEmpty)Text('Cloudflare: '+(config['cloudflare']==true?'Ready':'Secret required')+' · Magic Hour: '+(config['magic_hour']==true?'Ready':'Secret required')+' · fal.ai: '+(config['fal']==true?'Ready':'Secret required'),style:const TextStyle(fontSize:11,color:Colors.white54)),
+  FilledButton.icon(onPressed:busy?null:_generate,icon:const Icon(Icons.auto_awesome),label:Text(busy?'Generating…':task=='image'?(photo==null?'Generate Image':'Edit Photo'):task=='photo'?'Generate Photo Reel':task=='edit_video'?'Edit Video with AI':'Generate Reel')),
+  if(busy)...[const SizedBox(height:12),const LinearProgressIndicator(),if(stage!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(stage!))],
+  if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.redAccent))),
+  if(imageBytes!=null)...[const SizedBox(height:18),ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.memory(imageBytes!,fit:BoxFit.contain)),FilledButton.icon(onPressed:saving?null:_save,icon:const Icon(Icons.download),label:Text(saving?'Saving…':'Download image'))],
+  if(imageUrl!=null)...[const SizedBox(height:18),ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.network(imageUrl!,errorBuilder:(_,__,___)=>const Text('Could not load image.'))),FilledButton.icon(onPressed:saving?null:_save,icon:const Icon(Icons.download),label:Text(saving?'Saving…':'Download edited image'))],
+  if(player!=null&&player!.value.isInitialized)...[const SizedBox(height:18),AspectRatio(aspectRatio:player!.value.aspectRatio,child:VideoPlayer(player!)),FilledButton.tonalIcon(onPressed:()=>setState(()=>player!.value.isPlaying?player!.pause():player!.play()),icon:Icon(player!.value.isPlaying?Icons.pause:Icons.play_arrow),label:const Text('Play / Pause')),FilledButton.icon(onPressed:saving?null:_save,icon:const Icon(Icons.download),label:Text(saving?'Saving…':'Download video'))],
+  const SizedBox(height:18),const Text('Video duration और resolution चुने हुए model की published capabilities के अनुसार हैं।',style:TextStyle(color:Colors.white54,fontSize:11)),
+ ]));
 }

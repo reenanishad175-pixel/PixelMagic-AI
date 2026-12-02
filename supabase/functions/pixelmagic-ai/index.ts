@@ -1,176 +1,83 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
+const read=async(r:Response)=>{const t=await r.text();try{return t?JSON.parse(t):{};}catch{return {error:t};}};
+const mh:Record<string,{d:number[],r:string[]}>={
+ "ltx-2.5":{d:Array.from({length:60},(_,i)=>i+1),r:["480p","720p","1080p"]},
+ "minimax-h3":{d:Array.from({length:30},(_,i)=>i+1),r:["480p","720p","1080p"]},
+ "kling-3.0":{d:Array.from({length:13},(_,i)=>i+3),r:["720p","1080p","4k"]},
+ "seedance-2.0-mini":{d:Array.from({length:12},(_,i)=>i+4),r:["480p","720p"]},
+ "wan-3.0":{d:Array.from({length:29},(_,i)=>i+2),r:["480p","720p","1080p"]},
+ "seedance-1.5":{d:Array.from({length:9},(_,i)=>i+4),r:["480p","720p","1080p"]},
+ "veo3.1-lite":{d:[4,6,8,16,24,32,40,48,56],r:["720p","1080p"]}
 };
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
-
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (req.method !== "POST") return json({ error: "POST required" }, 405);
-
-  try {
-    const body = await req.json();
-    const task = String(body.task ?? "");
-    const action = String(body.action ?? "submit");
-
-    if (action === "gemini_check") {
-      return Deno.env.get("GEMINI_API_KEY")
-        ? json({ configured: true, note: "API key is configured; model quota and billing are checked during generation." })
-        : json({ configured: false, error: "GEMINI_API_KEY is not configured in Supabase secrets." }, 503);
-    }
-
-    if (task === "gemini_chat" || task === "gemini_image") {
-      const geminiKey = Deno.env.get("GEMINI_API_KEY");
-      if (!geminiKey) return json({ error: "Gemini is not configured on the server. Add GEMINI_API_KEY in Supabase Edge Function Secrets." }, 503);
-      const prompt = String(body.prompt ?? "").trim();
-      if (task === "gemini_chat") {
-        const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
-        if (!prompt || prompt.length > 8000) return json({ error: "Message must be 1–8000 characters." }, 400);
-        const contents = history
-          .filter((m: any) => m && (m.role === "user" || m.role === "model") && typeof m.text === "string")
-          .map((m: any) => ({ role: m.role, parts: [{ text: m.text.slice(0, 8000) }] }));
-        contents.push({ role: "user", parts: [{ text: prompt }] });
-        const requestBody = JSON.stringify({ contents, generationConfig: { temperature: 0.6, maxOutputTokens: 1024 } });
-        const primaryModel = "gemini-3.8-flash";
-        const callModel = async (model: string, timeoutMs = 18000) => {
-          const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
-            body: requestBody,
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          const raw = await response.text();
-          let parsed: any = {};
-          try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = { error: { message: raw } }; }
-          return { response, data: parsed };
-        };
-        let attempt: { response: Response; data: any } | null = null;
-        let lastFailure = "Gemini chat request failed.";
-        try {
-          attempt = await callModel(primaryModel, 18000);
-          if (!attempt.response.ok) lastFailure = attempt.data?.error?.message ?? lastFailure;
-        } catch (error) {
-          lastFailure = error instanceof Error ? error.message : lastFailure;
-        }
-
-        // A single slow/overloaded model must not hold the chat for minutes.
-        // Discover models enabled for this key and try at most two fast fallbacks.
-        if (!attempt?.response.ok) {
-          try {
-            const listResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
-              headers: { "x-goog-api-key": geminiKey },
-              signal: AbortSignal.timeout(7000),
-            });
-            if (listResponse.ok) {
-              const listData = await listResponse.json();
-              const available = (Array.isArray(listData?.models) ? listData.models : [])
-                .filter((model: any) => {
-                  const name = String(model?.name ?? "").replace("models/", "");
-                  const methods = Array.isArray(model?.supportedGenerationMethods) ? model.supportedGenerationMethods : [];
-                  return name && name !== primaryModel && name.toLowerCase().includes("flash") &&
-                    !/(image|audio|live|embedding|preview|experimental)/i.test(name) &&
-                    methods.includes("generateContent");
-                })
-                .sort((a: any, b: any) => {
-                  const an = String(a.name).toLowerCase();
-                  const bn = String(b.name).toLowerCase();
-                  const ar = an.includes("flash-lite") ? 0 : 1;
-                  const br = bn.includes("flash-lite") ? 0 : 1;
-                  return ar - br || an.localeCompare(bn);
-                });
-              for (const model of available.slice(0, 2)) {
-                const fallbackName = String(model.name).replace("models/", "");
-                try {
-                  const fallbackAttempt = await callModel(fallbackName, 15000);
-                  attempt = fallbackAttempt;
-                  if (fallbackAttempt.response.ok) break;
-                  lastFailure = fallbackAttempt.data?.error?.message ?? lastFailure;
-                } catch (error) {
-                  lastFailure = error instanceof Error ? error.message : lastFailure;
-                }
-              }
-            }
-          } catch (error) {
-            lastFailure = error instanceof Error ? error.message : lastFailure;
-          }
-        }
-        if (!attempt?.response.ok) {
-          return json({ error: lastFailure }, attempt?.response.status ?? 503);
-        }
-        const data = attempt.data;
-        const text = (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("").trim();
-        if (!text) return json({ error: "Gemini returned an empty response." }, 502);
-        return json({ text });
-      }
-
-      if (prompt.length < 3 || prompt.length > 2000) return json({ error: "Image prompt must be 3–2000 characters." }, 400);
-      const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
-        }),
-      });
-      const data = await upstream.json();
-      if (!upstream.ok) return json({ error: data?.error?.message ?? "Gemini image generation failed." }, upstream.status);
-      const parts = data?.candidates?.[0]?.content?.parts ?? [];
-      const imagePart = parts.find((part: any) => part?.inlineData?.data);
-      if (!imagePart) {
-        const explanation = parts.map((part: any) => part.text ?? "").join(" ").trim();
-        return json({ error: explanation || "Gemini did not return an image. Check model access and API billing/limits." }, 502);
-      }
-      return json({ image_base64: imagePart.inlineData.data, mime_type: imagePart.inlineData.mimeType ?? "image/png" });
-    }
-
-    const key = Deno.env.get("FAL_KEY");
-    if (!key) return json({ error: "AI service is not configured on the server." }, 503);
-    const prompt = String(body.prompt ?? "").trim();
-    const requestId = String(body.request_id ?? "").trim();
-    const models: Record<string, string> = {
-      image: "fal-ai/flux/schnell",
-      image_edit: "fal-ai/flux-pro/kontext",
-      video: "fal-ai/kling-video/v2.1/standard/text-to-video",
-      image_to_video: "fal-ai/kling-video/v2.1/standard/image-to-video",
-    };
-
-    if (action === "status" || action === "result") {
-      if (!requestId || !/^[a-zA-Z0-9_-]{8,128}$/.test(requestId)) return json({ error: "Invalid request id." }, 400);
-      const model = models[task];
-      if (!model) return json({ error: "Unsupported AI task." }, 400);
-      const endpoint = action === "status"
-        ? `https://queue.fal.run/${model}/requests/${requestId}/status`
-        : `https://queue.fal.run/${model}/requests/${requestId}`;
-      const upstream = await fetch(endpoint, { headers: { Authorization: `Key ${key}` } });
-      const data = await upstream.json();
-      return json(data, upstream.status);
-    }
-
-    if (!models[task]) return json({ error: "Unsupported AI task." }, 400);
-    if (prompt.length < 3 || prompt.length > 2000) return json({ error: "Prompt must be 3–2000 characters." }, 400);
-    if ((task === "image_edit" || task === "image_to_video") && (typeof body.image_url !== "string" || !/^https:\/\//.test(body.image_url))) {
-      return json({ error: "This task requires a valid HTTPS image URL." }, 400);
-    }
-    const payload: Record<string, unknown> = { prompt };
-    if (task === "video" || task === "image_to_video") {
-      const duration = String(body.duration ?? "5");
-      if (duration !== "5" && duration !== "10") return json({ error: "The current Kling 2.1 Standard model supports 5-second or 10-second videos only." }, 400);
-      payload.duration = duration;
-      payload.aspect_ratio = "9:16";
-    }
-    if (task === "image_edit" || task === "image_to_video") payload.image_url = body.image_url;
-    const upstream = await fetch(`https://queue.fal.run/${models[task]}`, {
-      method: "POST",
-      headers: { Authorization: `Key ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await upstream.json();
-    return json(data, upstream.status);
-  } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "AI request failed." }, 500);
+const fal:Record<string,string>={"minimax-h3-max-turbo":"minimax/h3-max-turbo","grok-imagine-video":"xai/grok-imagine-video","heygen-video":"heygen/heygen-video"};
+async function mhUpload(key:string,url:string,kind:string){
+ const src=await fetch(url);if(!src.ok)throw new Error("Could not read uploaded media.");
+ const bytes=new Uint8Array(await src.arrayBuffer());if(!bytes.length||bytes.length>(kind==="video"?150000000:20000000))throw new Error("Uploaded media is empty or too large.");
+ const mime=src.headers.get("content-type")|| (kind==="video"?"video/mp4":"image/jpeg");
+ const ext=kind==="video"?(mime.includes("quicktime")?"mov":"mp4"):(mime.includes("png")?"png":mime.includes("webp")?"webp":"jpg");
+ const u=await fetch("https://api.magichour.ai/v1/files/upload-urls",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({items:[{type:kind,extension:ext}]})});
+ const ud=await read(u);if(!u.ok)throw new Error(ud.message||"Magic Hour upload preparation failed.");
+ const item=ud.items&&ud.items[0];if(!item||!item.upload_url||!item.file_path)throw new Error("Magic Hour upload URL missing.");
+ const put=await fetch(item.upload_url,{method:"PUT",headers:{"Content-Type":mime},body:bytes});if(!put.ok)throw new Error("Could not upload media to Magic Hour.");
+ return item.file_path;
+}
+Deno.serve(async(req:Request)=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
+ if(req.method!=="POST")return json({error:"POST required"},405);
+ try{
+  const b=await req.json();const task=String(b.task||"");const action=String(b.action||"submit");
+  if(action==="config_check")return json({cloudflare:!!(Deno.env.get("CLOUDFLARE_ACCOUNT_ID")&&Deno.env.get("CLOUDFLARE_API_TOKEN")),magic_hour:!!Deno.env.get("MAGIC_HOUR_API_KEY"),fal:!!Deno.env.get("FAL_KEY"),gemini:!!Deno.env.get("GEMINI_API_KEY")});
+  if(task==="gemini_chat"){
+   const key=Deno.env.get("GEMINI_API_KEY");if(!key)return json({error:"Gemini chat is not configured."},503);
+   const prompt=String(b.prompt||"").trim();if(!prompt||prompt.length>8000)return json({error:"Message must be 1–8000 characters."},400);
+   const history=Array.isArray(b.history)?b.history.slice(-10):[];const contents=history.filter((m:any)=>m&&(m.role==="user"||m.role==="model")&&typeof m.text==="string").map((m:any)=>({role:m.role,parts:[{text:m.text.slice(0,8000)}]}));contents.push({role:"user",parts:[{text:prompt}]});
+   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents,generationConfig:{temperature:0.6,maxOutputTokens:1024}})});
+   const d=await read(r);if(!r.ok)return json({error:d.error?.message||"Gemini chat failed."},r.status);
+   const answer=(d.candidates?.[0]?.content?.parts||[]).map((p:any)=>p.text||"").join("").trim();return answer?json({text:answer}):json({error:"Gemini returned an empty response."},502);
   }
+  if(task==="cloudflare_image"){
+   const account=Deno.env.get("CLOUDFLARE_ACCOUNT_ID"),token=Deno.env.get("CLOUDFLARE_API_TOKEN"),prompt=String(b.prompt||"").trim();
+   if(!account||!token)return json({error:"Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to Supabase Edge Function Secrets."},503);
+   if(prompt.length<3||prompt.length>2048)return json({error:"Image prompt must be 3–2048 characters."},400);
+   const r=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/run/@cf/black-forest-labs/flux-1-schnell",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({prompt})});
+   const d=await read(r);if(!r.ok||d.success===false)return json({error:d.errors?.[0]?.message||d.error||"Cloudflare image generation failed."},r.status||502);
+   const image=d.result?.image||d.image;if(!image)return json({error:"Cloudflare returned no image."},502);return json({image_base64:image,mime_type:"image/jpeg"});
+  }
+  if(task==="image_edit"){
+   const key=Deno.env.get("FAL_KEY");if(!key)return json({error:"Add FAL_KEY to Supabase Edge Function Secrets for photo editing."},503);
+   const prompt=String(b.prompt||"").trim(),endpoint="fal-ai/flux-pro/kontext";
+   if(action==="status"||action==="result"){const id=String(b.request_id||"");if(!/^[a-zA-Z0-9_-]{8,128}$/.test(id))return json({error:"Invalid request id."},400);const url=action==="status"?"https://queue.fal.run/"+endpoint+"/requests/"+id+"/status":"https://queue.fal.run/"+endpoint+"/requests/"+id;const r=await fetch(url,{headers:{Authorization:"Key "+key}});return json(await read(r),r.status);}
+   if(prompt.length<3||!/^https:\/\//.test(String(b.image_url||"")))return json({error:"Choose a photo and enter an editing prompt."},400);
+   const r=await fetch("https://queue.fal.run/"+endpoint,{method:"POST",headers:{Authorization:"Key "+key,"Content-Type":"application/json"},body:JSON.stringify({prompt,image_url:b.image_url})});return json(await read(r),r.status);
+  }
+  if(task==="magic_hour"){
+   const key=Deno.env.get("MAGIC_HOUR_API_KEY");if(!key)return json({error:"Add MAGIC_HOUR_API_KEY to Supabase Edge Function Secrets."},503);
+   const model=String(b.model||"ltx-2.5"),cfg=mh[model];if(!cfg)return json({error:"Unsupported Magic Hour model."},400);
+   if(action==="status"||action==="result"){const id=String(b.request_id||"");if(!/^[a-zA-Z0-9_-]{8,128}$/.test(id))return json({error:"Invalid request id."},400);const r=await fetch("https://api.magichour.ai/v1/video-projects/"+id,{headers:{Authorization:"Bearer "+key}});const d=await read(r);if(!r.ok)return json(d,r.status);const s=String(d.status||"").toLowerCase();const file=Array.isArray(d.downloads)?d.downloads.find((x:any)=>x&&x.url):null;return json({status:s==="complete"||s==="completed"?"COMPLETED":s==="failed"||s==="error"?"FAILED":s.toUpperCase(),video_url:file?.url||d.video_url||d.url||null,error:d.error?.message||d.error||null});}
+   const duration=Number(b.duration),resolution=String(b.resolution||"480p"),kind=String(b.video_kind||"text"),prompt=String(b.prompt||"").trim();
+   if(!cfg.d.includes(duration))return json({error:"Selected duration is not supported by "+model+"."},400);
+   if(!cfg.r.includes(resolution))return json({error:"Selected resolution is not supported by "+model+"."},400);
+   if(prompt.length<3||prompt.length>2000)return json({error:"Prompt must be 3–2000 characters."},400);
+   let endpoint="text-to-video";let assets:any=null;
+   if(kind==="photo"){if(!/^https:\/\//.test(String(b.image_url||"")))return json({error:"Upload a photo first."},400);assets={image_file_path:await mhUpload(key,String(b.image_url),"image")};endpoint="image-to-video";}
+   if(kind==="edit_video"){if(!/^https:\/\//.test(String(b.video_url||"")))return json({error:"Upload a video first."},400);assets={video_file_path:await mhUpload(key,String(b.video_url),"video")};endpoint="ai-video-editor";}
+   const payload:any={name:"PixelMagic AI Studio",start_seconds:0,end_seconds:duration,model:model,resolution:resolution,style:{prompt:prompt}};
+   if(endpoint==="text-to-video")payload.aspect_ratio="9:16";else payload.assets=assets;
+   const r=await fetch("https://api.magichour.ai/v1/"+endpoint,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await read(r);
+   if(!r.ok)return json({error:d.message||d.error||"Magic Hour generation failed."},r.status);if(!d.id)return json({error:"Magic Hour returned no project id."},502);return json({request_id:d.id,provider:"magic_hour",credits_charged:d.credits_charged});
+  }
+  if(task==="fal_video"){
+   const key=Deno.env.get("FAL_KEY");if(!key)return json({error:"Add FAL_KEY to Supabase Edge Function Secrets."},503);
+   const model=String(b.model||""),root=fal[model];if(!root)return json({error:"Unsupported fal.ai model."},400);
+   const kind=String(b.video_kind||"text"),endpoint=root+"/"+(kind==="photo"?"image-to-video":"text-to-video");
+   if(action==="status"||action==="result"){const id=String(b.request_id||"");if(!/^[a-zA-Z0-9_-]{8,128}$/.test(id))return json({error:"Invalid request id."},400);const url=action==="status"?"https://queue.fal.run/"+endpoint+"/requests/"+id+"/status":"https://queue.fal.run/"+endpoint+"/requests/"+id;const r=await fetch(url,{headers:{Authorization:"Key "+key}});return json(await read(r),r.status);}
+   const prompt=String(b.prompt||"").trim();if(prompt.length<3||prompt.length>2000)return json({error:"Prompt must be 3–2000 characters."},400);
+   const payload:any={prompt:prompt};if(b.duration!==undefined)payload.duration=Number(b.duration);if(b.resolution)payload.resolution=b.resolution;
+   if(kind==="photo"){if(!/^https:\/\//.test(String(b.image_url||"")))return json({error:"Upload a photo first."},400);payload.image_url=b.image_url;}
+   const r=await fetch("https://queue.fal.run/"+endpoint,{method:"POST",headers:{Authorization:"Key "+key,"Content-Type":"application/json"},body:JSON.stringify(payload)});return json(await read(r),r.status);
+  }
+  return json({error:"Unsupported AI task."},400);
+ }catch(e){return json({error:e instanceof Error?e.message:"AI request failed."},500);}
 });

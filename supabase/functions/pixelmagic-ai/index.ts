@@ -6,6 +6,7 @@ const mh:Record<string,{d:number[],r:string[]}>={
  "ltx-2.5":{d:Array.from({length:60},(_,i)=>i+1),r:["480p","720p","1080p"]},
  "minimax-h3":{d:Array.from({length:30},(_,i)=>i+1),r:["480p","720p","1080p"]},
  "kling-3.0":{d:Array.from({length:13},(_,i)=>i+3),r:["720p","1080p","4k"]},
+ "kling-4.0":{d:Array.from({length:28},(_,i)=>i+3),r:["720p","1080p"]},
  "seedance-2.0-mini":{d:Array.from({length:12},(_,i)=>i+4),r:["480p","720p"]},
  "wan-3.0":{d:Array.from({length:29},(_,i)=>i+2),r:["480p","720p","1080p"]},
  "seedance-1.5":{d:Array.from({length:9},(_,i)=>i+4),r:["480p","720p","1080p"]},
@@ -62,6 +63,7 @@ Deno.serve(async(req:Request)=>{
    if(prompt.length<3||prompt.length>2000)return json({error:"Prompt must be 3–2000 characters."},400);
    let endpoint="text-to-video";let assets:any=null;
    if(kind==="photo"){if(!/^https:\/\//.test(String(b.image_url||"")))return json({error:"Upload a photo first."},400);assets={image_file_path:await mhUpload(key,String(b.image_url),"image")};endpoint="image-to-video";}
+   if(kind==="edit_video"){if(!["ltx-2.5","wan-3.0","kling-4.0"].includes(model))return json({error:"AI Video Editor supports LTX 2.5, Wan 3.0 and Kling 4.0."},400);if(model==="wan-3.0"&&duration>15)return json({error:"Wan 3.0 Video Editor supports 2–15 seconds."},400);if(model==="kling-4.0"&&duration<3)return json({error:"Kling 4.0 Video Editor supports 3–30 seconds."},400);if(model==="ltx-2.5"&&resolution==="1080p"&&duration>30)return json({error:"LTX 2.5 Video Editor supports up to 30 seconds at 1080p."},400);}
    if(kind==="edit_video"){if(!/^https:\/\//.test(String(b.video_url||"")))return json({error:"Upload a video first."},400);assets={video_file_path:await mhUpload(key,String(b.video_url),"video")};endpoint="ai-video-editor";}
    const payload:any={name:"PixelMagic AI Studio",start_seconds:0,end_seconds:duration,model:model,resolution:resolution,style:{prompt:prompt}};
    if(endpoint==="text-to-video")payload.aspect_ratio="9:16";else payload.assets=assets;

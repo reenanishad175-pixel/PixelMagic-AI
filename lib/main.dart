@@ -390,10 +390,8 @@ class Feature {
 
 const features = [
   Feature('AI Creative Studio', 'AI Image, AI Reels and Photo to Video in one place', Icons.auto_awesome, needsPhoto: false),
-  Feature('Photo Editing', '20+ filters, preview and save', Icons.tune),
-  Feature('Video Editor', 'Trim, music, text, filters and merge', Icons.video_camera_back),
-  Feature('PRO Photo Editor', 'Advanced photo editing studio', Icons.workspace_premium, needsPhoto: false),
-  Feature('PRO Video Editor', 'Professional video production tools', Icons.movie_filter, needsPhoto: false),
+  Feature('Photo Editor', 'Advanced photo editing studio', Icons.tune, needsPhoto: false),
+  Feature('Video Editor', 'Professional video production tools', Icons.movie, needsPhoto: false),
 ];
 
 class CreativeHeroBanner extends StatelessWidget {
@@ -549,33 +547,27 @@ class _HomeScreenState extends State<HomeScreen> {
       _utilityBar(context, 'AI Creative Studio', 'Cloudflare image generation, AI reels, photo animation and video editing', Icons.auto_awesome,
         () => const PixelMagicAiStudio()),
       const SizedBox(height: 8),
-      _utilityBar(context, 'Photo Editing', '20+ filters, preview and save', Icons.tune,
-        () => const LocalPhotoEditorScreen()),
-      const SizedBox(height: 8),
-      _utilityBar(context, 'Video Editor', 'Trim, music, text, filters and merge', Icons.video_camera_back,
-        () => const LocalVideoEditorScreen()),
-      const SizedBox(height: 8),
       _utilityBar(context, 'Background Remover', 'Remove photo background', Icons.layers_clear,
         () => const BackgroundRemoverScreen()),
       const SizedBox(height: 8),
       _utilityBar(context, 'Photo & Video Compressor', 'Reduce MB size of photos and videos', Icons.compress,
         () => const MediaCompressorScreen()),
       const SizedBox(height: 18),
-      const Text('PRO tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFFFD479))),
+      const Text('More creative tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFFFD479))),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PRO Photo Editor', 'Advanced photo editing studio', Icons.workspace_premium,
+      _proUtilityBar(context, 'Photo Editor', 'Advanced photo editing studio', Icons.tune,
         () => const ProPhotoEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PRO Video Editor', 'Professional video production tools', Icons.movie_filter,
+      _proUtilityBar(context, 'Video Editor', 'Professional video production tools', Icons.movie,
         () => const ProVideoEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PRO PDF Editor & Photo to PDF', 'Create PDFs, add / replace text, images and manage pages', Icons.picture_as_pdf,
+      _proUtilityBar(context, 'PDF Editor & Photo to PDF', 'Create PDFs, add / replace text, images and manage pages', Icons.picture_as_pdf,
         () => const ProPdfEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PRO Logo & YouTube Design Studio', 'Logos, thumbnails, channel profile and banners', Icons.design_services,
+      _proUtilityBar(context, 'Logo & YouTube Design Studio', 'Logos, thumbnails, channel profile and banners', Icons.design_services,
         () => const LogoWallpaperStudio()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PRO Wallpaper & Banner Templates', 'Festivals, scenery, famous places and campaign designs', Icons.wallpaper,
+      _proUtilityBar(context, 'Wallpaper & Banner Templates', 'Festivals, scenery, famous places and campaign designs', Icons.wallpaper,
         () => const LogoWallpaperStudio()),
     ],
   );
@@ -603,58 +595,20 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-  Future<void> _openProUtility(Widget Function() page) async {
-    var allowed = false;
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        final row = await Supabase.instance.client.from('subscriptions')
-            .select('plan_code,status,current_period_end')
-            .eq('user_id', user.id)
-            .order('created_at', ascending: false)
-            .limit(1).maybeSingle();
-        final plan = (row?['plan_code'] ?? '').toString().toLowerCase();
-        final status = (row?['status'] ?? '').toString().toLowerCase();
-        final end = DateTime.tryParse((row?['current_period_end'] ?? '').toString());
-        allowed = status == 'active' &&
-            (plan == 'lifetime' || (plan == 'monthly' && end != null && end.isAfter(DateTime.now().toUtc())));
-      }
-    } catch (_) {
-      allowed = false;
-    }
-    if (!mounted) return;
-    if (!allowed) {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('PRO subscription required'),
-          content: const Text('This tool is included with Monthly Pro or Lifetime Pro.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Not now')),
-            FilledButton(onPressed: () { Navigator.pop(dialogContext); setState(() => selectedTab = 2); },
-              child: const Text('View subscription')),
-          ],
-        ),
-      );
-      return;
-    }
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => page()));
-  }
-
   Widget _proUtilityBar(BuildContext context, String title, String subtitle, IconData icon, Widget Function() page) =>
     Material(
       color: const Color(0xFF171A2A),
       borderRadius: BorderRadius.circular(13),
       child: InkWell(
         borderRadius: BorderRadius.circular(13),
-        onTap: () => _openProUtility(page),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page())), 
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(children: [
             Icon(icon, color: const Color(0xFFFFD479), size: 23),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))), const Text('PRO', style: TextStyle(color: Color(0xFFFFD479), fontSize: 9, fontWeight: FontWeight.w900))]),
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)), 
               Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 10)),
             ])),
             const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
@@ -1133,17 +1087,6 @@ class _DailyRewardsPanelState extends State<DailyRewardsPanel> {
 class SubscriptionPanel extends StatelessWidget {
   const SubscriptionPanel({super.key});
 
-  Future<Map<String, dynamic>?> loadSubscription() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return null;
-    return Supabase.instance.client.from('subscriptions')
-        .select('plan_code,status,current_period_end,created_at')
-        .eq('user_id', user.id)
-        .order('created_at', ascending: false)
-        .limit(1)
-        .maybeSingle();
-  }
-
   @override
   Widget build(BuildContext context) => Card(
     color: const Color(0xFF111F2B),
@@ -1151,84 +1094,25 @@ class SubscriptionPanel extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Row(children: [
-          Icon(Icons.workspace_premium, color: Color(0xFFFFD479)),
+          Icon(Icons.check_circle_outline, color: Color(0xFF55DCCB)),
           SizedBox(width: 8),
-          Text('Subscription', style: TextStyle(fontWeight: FontWeight.bold)),
+          Text('Free creative tools', style: TextStyle(fontWeight: FontWeight.bold)),
         ]),
-        const SizedBox(height: 10),
-        FutureBuilder<Map<String, dynamic>?>(
-          future: loadSubscription(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator());
-            }
-            final row = snapshot.data;
-            if (row == null) {
-              return const Text('Current plan: Free. Subscribe to unlock Pro photo and video editor features.',
-                  style: TextStyle(color: Colors.white70, fontSize: 12));
-            }
-            final code = (row['plan_code'] ?? 'free').toString().toLowerCase();
-            final plan = code == 'monthly' ? 'Monthly Pro'
-                : code == 'lifetime' ? 'Lifetime Pro'
-                : code == 'free' ? 'Free' : code.toUpperCase();
-            final status = (row['status'] ?? 'pending').toString().toUpperCase();
-            final end = row['current_period_end']?.toString();
-            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Plan: $plan   •   Status: $status',
-                  style: const TextStyle(color: Color(0xFF55DCCB))),
-              if (end != null && code != 'lifetime') Text('Valid until: ${end.split('T').first}',
-                  style: const TextStyle(color: Colors.white60, fontSize: 11)),
-            ]);
-          },
+        const SizedBox(height: 8),
+        const Text(
+          'Photo Editor, Video Editor, PDF tools, Logo & YouTube Design Studio, and Wallpaper & Banner Templates are available without a Pro subscription or purchase.',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
         ),
         const Divider(height: 22),
-        const Text('Pro editor plans', style: TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        _planRow('Monthly Pro', '30 days', 'Pro Photo Editor + Pro Video Editor'),
-        _planRow('Lifetime Pro', 'One-time access', 'Pro Photo Editor + Pro Video Editor forever'),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            color: const Color(0xFF192A35),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF31535A)),
-          ),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('AI Coins are separate', style: TextStyle(
-                color: Color(0xFFFFD479), fontWeight: FontWeight.bold, fontSize: 12)),
-            SizedBox(height: 4),
-            Text('AI photo/video generation and other paid AI services use separately purchased coins. Neither Monthly nor Lifetime includes unlimited AI generations or monthly bonus coins.',
-                style: TextStyle(color: Colors.white70, fontSize: 11)),
-          ]),
+        const Text('AI Coins are separate', style: TextStyle(
+          color: Color(0xFFFFD479), fontWeight: FontWeight.bold, fontSize: 12)),
+        const SizedBox(height: 4),
+        const Text(
+          'AI photo/video generation and other paid AI services may use AI coins. Making the editing and design tools free does not change your AI coin balance or usage rules.',
+          style: TextStyle(color: Colors.white70, fontSize: 11),
         ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: () => showDialog<void>(context: context, builder: (_) => AlertDialog(
-              title: const Text('Buy AI Coins'),
-              content: const Text('Coin packages will be available after secure payment setup. No payment is taken yet.'),
-              actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
-            )),
-            icon: const Icon(Icons.add_shopping_cart),
-            label: const Text('Buy Coins'),
-          ),
-        ),
-        const Text('Secure coin payments are not active yet. Package prices and per-generation coin rates must be configured before charging users.',
-            style: TextStyle(color: Colors.white38, fontSize: 10)),
       ]),
     ),
-  );
-
-  Widget _planRow(String name, String duration, String benefits) => ListTile(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    leading: const Icon(Icons.verified_outlined, color: Color(0xFF55DCCB)),
-    title: Text(name),
-    subtitle: Text('$duration • $benefits'),
-    trailing: const Text('Price pending',
-        style: TextStyle(color: Colors.white54, fontSize: 10)),
   );
 }
 

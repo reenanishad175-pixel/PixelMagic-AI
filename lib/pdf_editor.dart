@@ -438,7 +438,7 @@ class _ProPdfEditorScreenState extends State<ProPdfEditorScreen> {
   Widget build(BuildContext context) {
     final page = pages.isEmpty ? null : pages[currentPage];
     return Scaffold(
-      appBar: AppBar(title: const Text('PRO PDF Editor')),
+      appBar: AppBar(title: const Text('PDF Editor')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Edit PDF pages', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
         const Text('Import a PDF, add or cover text, add logos/photos, add photo pages, reorder or delete pages, then export.', style: TextStyle(color: Colors.white60, fontSize: 12)),

@@ -1030,9 +1030,11 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
     try {
       await Supabase.instance.client.rpc('claim_ad_coin', params: {'p_transaction_id': id});
       await _refresh();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('1 Ad Coin added for the completed test ad.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('1 Ad Coin added for the completed test ad.')),
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Ad completed, but the coin could not be credited. Please refresh.');
     }
@@ -1063,9 +1065,11 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
       final result = await Supabase.instance.client.rpc('convert_ad_coins_to_video_credits');
       await _refresh();
       final data = Map<String, dynamic>.from(result as Map);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('100 Ad Coins converted into 5 Video Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; Video balance: ${data['video_coins_balance']}.'),
-      ));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('100 Ad Coins converted into 5 Video Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; Video balance: ${data['video_coins_balance']}.'),
+        ));
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Conversion failed. You need at least 100 Ad Coins.');
     } finally { if (mounted) setState(() => _converting = false); }
@@ -1099,9 +1103,9 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: OutlinedButton.icon(
-            onPressed: _ad == null || _showing ? null : _watchAd,
+            onPressed: _showing ? null : _ad == null ? _loadAd : _watchAd,
             icon: const Icon(Icons.play_arrow),
-            label: Text(_showing ? 'Ad running…' : _ad == null ? (_loading ? 'Loading ad…' : 'Ad unavailable') : 'Watch ad · +1'),
+            label: Text(_showing ? 'Ad running…' : _ad == null ? (_loading ? 'Loading ad…' : 'Retry ad') : 'Watch ad · +1'),
           )),
           const SizedBox(width: 8),
           Expanded(child: FilledButton(

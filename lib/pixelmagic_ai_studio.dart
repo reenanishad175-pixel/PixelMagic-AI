@@ -27,9 +27,9 @@ const _models=< _StudioModel>[
  _StudioModel('wan-3.0','Wan 3.0 · Magic Hour','magic_hour',List<int>.generate(29,(i)=>i+2),['480p','720p','1080p']),
  _StudioModel('seedance-1.5','Seedance 1.5 · Magic Hour','magic_hour',List<int>.generate(9,(i)=>i+4),['480p','720p','1080p']),
  _StudioModel('veo3.1-lite','Veo 3.1 Lite · Magic Hour','magic_hour',[4,6,8,16,24,32,40,48,56],['720p','1080p']),
- _StudioModel('minimax-h3-max-turbo','MiniMax H3 Max Turbo · fal.ai','fal_video',[5,6,10],['768p']),
- _StudioModel('grok-imagine-video','Grok Imagine Video · fal.ai','fal_video',[6],['480p','720p']),
- _StudioModel('heygen-video','HeyGen Video · fal.ai','fal_video',List<int>.generate(11,(i)=>i+5),['480p','768p','1080p','2k']),
+ _StudioModel('minimax-h3-max-turbo','MiniMax H3 Max Turbo · fal.ai', 'fal_video',List<int>.generate(15,(i)=>i+1),['480P','768P','1080P']),
+ _StudioModel('grok-imagine-video','Grok Imagine Video · fal.ai','fal_video',List<int>.generate(15,(i)=>i+1),['480p','720p']),
+ _StudioModel('heygen-video','HeyGen Video · fal.ai','fal_video',List<int>.generate(26,(i)=>i+5),['480p','768p','1080p','2k']),
 ];
 
 class PixelMagicAiStudio extends StatefulWidget {
@@ -75,7 +75,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    if(isPhoto||isEdit){setState(()=>stage='Media secure storage में upload हो रहा है…');mediaUrl=await _upload(isPhoto?photo!:videoFile!,isPhoto?'reel_photo':'edit_video');}
    requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
    final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'};
-   if(isPhoto)body['image_url']=mediaUrl;if(isEdit)body['video_url']=mediaUrl;
+   if(isPhoto)body['image_url']=mediaUrl;if(isEdit){if(model.provider!='magic_hour')throw Exception('Existing video editing के लिए Magic Hour model चुनें।');body['video_url']=mediaUrl;}
    final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
    Map<String,dynamic>? s;
    for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}

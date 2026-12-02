@@ -74,7 +74,11 @@ Deno.serve(async(req:Request)=>{
    const kind=String(b.video_kind||"text"),endpoint=root+"/"+(kind==="photo"?"image-to-video":"text-to-video");
    if(action==="status"||action==="result"){const id=String(b.request_id||"");if(!/^[a-zA-Z0-9_-]{8,128}$/.test(id))return json({error:"Invalid request id."},400);const url=action==="status"?"https://queue.fal.run/"+endpoint+"/requests/"+id+"/status":"https://queue.fal.run/"+endpoint+"/requests/"+id;const r=await fetch(url,{headers:{Authorization:"Key "+key}});return json(await read(r),r.status);}
    const prompt=String(b.prompt||"").trim();if(prompt.length<3||prompt.length>2000)return json({error:"Prompt must be 3–2000 characters."},400);
-   const payload:any={prompt:prompt};if(b.duration!==undefined)payload.duration=Number(b.duration);if(b.resolution)payload.resolution=b.resolution;
+   const duration=Number(b.duration),resolution=String(b.resolution||"");
+   if(model==="minimax-h3-max-turbo"&&(duration<1||duration>15||!Number.isInteger(duration)||!["480P","768P","1080P"].includes(resolution)))return json({error:"H3 Max Turbo supports 1–15 seconds and 480P, 768P or 1080P."},400);
+   if(model==="grok-imagine-video"&&(duration<1||duration>15||!Number.isInteger(duration)||!["480p","720p"].includes(resolution)))return json({error:"Grok Imagine Video supports 1–15 seconds and 480p or 720p."},400);
+   if(model==="heygen-video"&&(duration<5||duration>30||!Number.isInteger(duration)||!["480p","768p","1080p","2k"].includes(resolution)))return json({error:"HeyGen Video supports 5–30 seconds and 480p, 768p, 1080p or 2k."},400);
+   const payload:any={prompt:prompt,duration:duration,resolution:resolution,aspect_ratio:"9:16"};
    if(kind==="photo"){if(!/^https:\/\//.test(String(b.image_url||"")))return json({error:"Upload a photo first."},400);payload.image_url=b.image_url;}
    const r=await fetch("https://queue.fal.run/"+endpoint,{method:"POST",headers:{Authorization:"Key "+key,"Content-Type":"application/json"},body:JSON.stringify(payload)});return json(await read(r),r.status);
   }

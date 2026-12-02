@@ -205,7 +205,7 @@ class _ProPhotoEditorScreenState extends State<ProPhotoEditorScreen> {
   ]);
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Professional Photo Editor  •  PRO')),
+    appBar: AppBar(title: const Text('Photo Editor')),
     body: ListView(padding:const EdgeInsets.all(16),children:[
       FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PixelMagicAiStudio())),icon:const Icon(Icons.auto_awesome),label:const Text('Open AI Image & Video Generator')),
       if(photo==null) InkWell(onTap:choose,child:Container(height:230,decoration:BoxDecoration(color:_panel,borderRadius:BorderRadius.circular(18),border:Border.all(color:_gold)),child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.add_photo_alternate,size:54,color:_gold),SizedBox(height:10),Text('Choose a photo to edit')])))
@@ -263,7 +263,7 @@ class _ProPhotoEditorScreenState extends State<ProPhotoEditorScreen> {
         ]),
         FilledButton.icon(onPressed:saving?null:save,icon:const Icon(Icons.high_quality),label:Text(saving?'Exporting…':'Export PNG')),
        OutlinedButton.icon(onPressed:saving?null:exportSocialSize,icon:const Icon(Icons.aspect_ratio),label:const Text('Download in Facebook / Instagram / WhatsApp / YouTube size')),
-       OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const LogoWallpaperStudio())),icon:const Icon(Icons.wallpaper),label:const Text('Open Wallpaper & Banner Templates Studio  •  PRO')),
+       OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const LogoWallpaperStudio())),icon:const Icon(Icons.wallpaper),label:const Text('Open Wallpaper & Banner Templates Studio')),
         OutlinedButton.icon(onPressed:choose,icon:const Icon(Icons.photo_library),label:const Text('Change photo')),
       ],
       const SizedBox(height:18),
@@ -310,7 +310,7 @@ class _ProVideoEditorScreenState extends State<ProVideoEditorScreen> {
       'brightness':gradeBrightness,'contrast':gradeContrast,'saturation':gradeSaturation,
       'crop':cropFraction,'filter':filter,'exportHeight':exportHeight,'exportFps':exportFps,'exportBitrate':exportBitrate,'socialWidth':videoExportSettings?.width,'socialHeight':videoExportSettings?.height,'socialLabel':videoExportSettings?.label,'socialFit':videoExportSettings?.fitMode,
     }));
-    if(mounted){setState(()=>hasSavedProject=true);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('PRO editing project saved on this device.')));}
+    if(mounted){setState(()=>hasSavedProject=true);ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Editing project saved on this device.')));}
   }
   Future<void> _resumeProject() async {
     final prefs=await SharedPreferences.getInstance();
@@ -404,7 +404,7 @@ class _ProVideoEditorScreenState extends State<ProVideoEditorScreen> {
   @override
   Widget build(BuildContext context){
     final c=controller; final duration=c?.value.duration??Duration.zero; final max=duration.inMilliseconds/1000;
-    return Scaffold(appBar:AppBar(title:const Text('Professional Video Editor  •  PRO')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    return Scaffold(appBar:AppBar(title:const Text('Video Editor')),body:ListView(padding:const EdgeInsets.all(16),children:[
       FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PixelMagicAiStudio())),icon:const Icon(Icons.auto_awesome),label:const Text('Open AI Image & Video Generator')),
       if(c==null) ...[
         InkWell(onTap:busy?null:choose,child:Container(height:220,decoration:BoxDecoration(color:_panel,borderRadius:BorderRadius.circular(18),border:Border.all(color:_gold)),child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.video_library,size:54,color:_gold),SizedBox(height:10),Text('Choose a video for PRO editing')]))),

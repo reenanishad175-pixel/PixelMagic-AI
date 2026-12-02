@@ -555,19 +555,19 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 18),
       const Text('More creative tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFFFD479))),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'Photo Editor', 'Advanced photo editing studio', Icons.tune,
+      _toolUtilityBar(context, 'Photo Editor', 'Advanced photo editing studio', Icons.tune,
         () => const ProPhotoEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'Video Editor', 'Professional video production tools', Icons.movie,
+      _toolUtilityBar(context, 'Video Editor', 'Professional video production tools', Icons.movie,
         () => const ProVideoEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'PDF Editor & Photo to PDF', 'Create PDFs, add / replace text, images and manage pages', Icons.picture_as_pdf,
+      _toolUtilityBar(context, 'PDF Editor & Photo to PDF', 'Create PDFs, add / replace text, images and manage pages', Icons.picture_as_pdf,
         () => const ProPdfEditorScreen()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'Logo & YouTube Design Studio', 'Logos, thumbnails, channel profile and banners', Icons.design_services,
+      _toolUtilityBar(context, 'Logo & YouTube Design Studio', 'Logos, thumbnails, channel profile and banners', Icons.design_services,
         () => const LogoWallpaperStudio()),
       const SizedBox(height: 8),
-      _proUtilityBar(context, 'Wallpaper & Banner Templates', 'Festivals, scenery, famous places and campaign designs', Icons.wallpaper,
+      _toolUtilityBar(context, 'Wallpaper & Banner Templates', 'Festivals, scenery, famous places and campaign designs', Icons.wallpaper,
         () => const LogoWallpaperStudio()),
     ],
   );
@@ -595,7 +595,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-  Widget _proUtilityBar(BuildContext context, String title, String subtitle, IconData icon, Widget Function() page) =>
+  Widget _toolUtilityBar(BuildContext context, String title, String subtitle, IconData icon, Widget Function() page) =>
     Material(
       color: const Color(0xFF171A2A),
       borderRadius: BorderRadius.circular(13),
@@ -605,7 +605,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(children: [
-            Icon(icon, color: const Color(0xFFFFD479), size: 23),
+            Icon(icon, color: const Color(0xFF55DCCB), size: 23),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)), 

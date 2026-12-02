@@ -131,8 +131,8 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(task=='photo'||task=='edit_video')...[
    const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:(task=='photo'?_pickPhoto:_pickVideo),icon:Icon(task=='photo'?Icons.add_photo_alternate:Icons.video_file),label:Text(task=='photo'?(photo==null?'Photo चुनें':'Photo selected · Change'):(videoFile==null?'Edit करने के लिए video चुनें':'Video selected · Change'))),
    if(task=='photo'&&photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
-   OutlinedButton.icon(onPressed:busy?null:_pickBackgroundVideo,icon:const Icon(Icons.video_library_outlined),label:Text(backgroundVideo==null?'Background video upload (optional)':'Background video selected · Change')),
-   if(backgroundVideo!=null)Text(backgroundVideo!.name,style:const TextStyle(color:Colors.white70,fontSize:12)),
+   if(task=='photo')OutlinedButton.icon(onPressed:busy?null:_pickBackgroundVideo,icon:const Icon(Icons.video_library_outlined),label:Text(backgroundVideo==null?'Background video upload (optional)':'Background video selected · Change')),
+   if(task=='photo'&&backgroundVideo!=null)Text(backgroundVideo!.name,style:const TextStyle(color:Colors.white70,fontSize:12)),
    if(task=='edit_video'&&videoFile!=null)Text(videoFile!.name,style:const TextStyle(color:Colors.white70)),
   ],
   if(task!='image')...[

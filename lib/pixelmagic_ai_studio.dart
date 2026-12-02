@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
+import 'package:ffmpeg_kit_flutter_new_video/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_video/return_code.dart';
 import 'local_downloads.dart';
 import 'package:gal/gal.dart';
 import 'voice_prompt_button.dart';
@@ -38,7 +40,7 @@ class PixelMagicAiStudio extends StatefulWidget {
 class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  final prompt=TextEditingController();
  final picker=ImagePicker();
- XFile? photo,videoFile;
+ XFile? photo,videoFile,backgroundVideo;
  late String task;
  String modelId='ltx-2.5',resolution='480p';
  int duration=5;
@@ -53,6 +55,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  Future<Map<String,dynamic>> _call(Map<String,dynamic> b) async {final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:b);if(r.status<200||r.status>=300){final d=r.data;throw Exception(d is Map?(d['error']??'AI request failed').toString():'AI request failed ('+r.status.toString()+')');}if(r.data is! Map)throw Exception('Unexpected AI response.');return Map<String,dynamic>.from(r.data as Map);}
  Future<void> _pickPhoto() async {final f=await picker.pickImage(source:ImageSource.gallery,imageQuality:90);if(f!=null&&mounted)setState(()=>photo=f);}
  Future<void> _pickVideo() async {final f=await picker.pickVideo(source:ImageSource.gallery);if(f!=null&&mounted)setState(()=>videoFile=f);}
+ Future<void> _pickBackgroundVideo() async {final f=await picker.pickVideo(source:ImageSource.gallery);if(f!=null&&mounted)setState(()=>backgroundVideo=f);}
  Future<String> _upload(XFile f,String prefix) async {final u=Supabase.instance.client.auth.currentUser;if(u==null)throw Exception('Please sign in again.');final e=f.path.split('.').last.toLowerCase();final ext=RegExp(r'^[a-z0-9]{2,5}$').hasMatch(e)?e:'bin';final path=u.id+'/'+prefix+'_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;final mime=f.mimeType??(ext=='png'?'image/png':ext=='mp4'?'video/mp4':'application/octet-stream');await Supabase.instance.client.storage.from('photo-to-video-inputs').uploadBinary(path,await f.readAsBytes(),fileOptions:FileOptions(contentType:mime,upsert:false));return await Supabase.instance.client.storage.from('photo-to-video-inputs').createSignedUrl(path,3600);}
  Future<void> _pollFal(String id,String taskName) async {Map<String,dynamic>? s;for(var i=0;i<120;i++){await Future.delayed(const Duration(seconds:3));s=await _call({'task':taskName,'action':'status','request_id':id});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED')break;if(st=='FAILED'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Image editing failed.');if(mounted)setState(()=>stage='Photo edit हो रहा है… '+(i+1).toString()+'/120');}if((s?['status']??'').toString().toUpperCase()!='COMPLETED')throw Exception('Photo edit timed out.');final r=await _call({'task':taskName,'action':'result','request_id':id});final list=r['images'];final url=list is List&&list.isNotEmpty?list.first['url']?.toString():null;if(url==null)throw Exception('Edited image URL नहीं मिला।');if(mounted)setState(()=>imageUrl=url);}
  Future<void> _generate() async {
@@ -80,13 +83,31 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    final result=await _call({'task':requestTask,'action':'result','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});
    final url=requestTask=='magic_hour'?result['video_url']?.toString():(result['video'] is Map?result['video']['url']?.toString():null);
    if(url==null||url.isEmpty)throw Exception('Generated video URL नहीं मिला।');
-   final p=VideoPlayerController.networkUrl(Uri.parse(url));await p.initialize();if(!mounted){await p.dispose();return;}setState(()=>player=p);
+   VideoPlayerController p;
+   if(isPhoto&&backgroundVideo!=null){
+    setState(()=>stage='Background video के साथ reel compose हो रही है…');
+    final temp=await getTemporaryDirectory();
+    final stamp=DateTime.now().millisecondsSinceEpoch.toString();
+    final generatedPath=temp.path+'/pm_generated_'+stamp+'.mp4';
+    final backgroundPath=temp.path+'/pm_background_'+stamp+'.mp4';
+    final mergedPath=temp.path+'/pm_reel_'+stamp+'.mp4';
+    final request=await HttpClient().getUrl(Uri.parse(url));final response=await request.close();
+    if(response.statusCode<200||response.statusCode>=300)throw Exception('Generated reel download failed.');
+    await response.pipe(File(generatedPath).openWrite());
+    await File(backgroundVideo!.path).copy(backgroundPath);
+    final command="-y -i '$backgroundPath' -i '$generatedPath' -filter_complex \"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[bg];[1:v]scale=540:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1[out]\" -map \"[out]\" -map '0:a?' -c:v mpeg4 -q:v 3 -c:a copy -shortest '$mergedPath'";
+    final session=await FFmpegKit.execute(command);
+    final rc=await session.getReturnCode();
+    if(!ReturnCode.isSuccess(rc))throw Exception('Background video composition failed. Try a different background clip.');
+    p=VideoPlayerController.file(File(mergedPath));
+   }else{p=VideoPlayerController.networkUrl(Uri.parse(url));}
+   await p.initialize();if(!mounted){await p.dispose();return;}setState(()=>player=p);
   }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> _save() async {
   if(saving)return;final bytes=imageBytes;final url=imageUrl??(player!=null?player!.dataSource:null);if(bytes==null&&url==null)return;setState(()=>saving=true);
-  try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=(bytes!=null||imageUrl!=null)?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:ext=='png'?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
+  try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=(bytes!=null||imageUrl!=null)?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else if(player!=null&&player!.dataSourceType==DataSourceType.file){await File(url!).copy(path);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:ext=='png'?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
  }
  void _setTask(String v){if(busy)return;setState(() { task=v; error=null; imageUrl=null; imageBytes=null; photo=null; videoFile=null; player?.dispose(); player=null; });}
  @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
@@ -108,6 +129,8 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(task=='photo'||task=='edit_video')...[
    const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:(task=='photo'?_pickPhoto:_pickVideo),icon:Icon(task=='photo'?Icons.add_photo_alternate:Icons.video_file),label:Text(task=='photo'?(photo==null?'Photo चुनें':'Photo selected · Change'):(videoFile==null?'Edit करने के लिए video चुनें':'Video selected · Change'))),
    if(task=='photo'&&photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
+   OutlinedButton.icon(onPressed:busy?null:_pickBackgroundVideo,icon:const Icon(Icons.video_library_outlined),label:Text(backgroundVideo==null?'Background video upload (optional)':'Background video selected · Change')),
+   if(backgroundVideo!=null)Text(backgroundVideo!.name,style:const TextStyle(color:Colors.white70,fontSize:12)),
    if(task=='edit_video'&&videoFile!=null)Text(videoFile!.name,style:const TextStyle(color:Colors.white70)),
   ],
   if(task!='image')...[

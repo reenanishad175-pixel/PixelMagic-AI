@@ -1,4 +1,4 @@
-// ignore_for_file: deprecated_member_use
+// ignore_for_file: deprecated_member_use, prefer_interpolation_to_compose_strings, prefer_null_aware_operators, unnecessary_non_null_assertion
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';

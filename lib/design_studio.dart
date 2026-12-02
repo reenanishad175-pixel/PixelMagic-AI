@@ -329,7 +329,7 @@ class _LogoWallpaperStudioState extends State<LogoWallpaperStudio> {
     final visible = _templates.where((t) => category == 'All' || t.category == category).toList();
     final ratio = width / height;
     return Scaffold(
-      appBar: AppBar(title: const Text('Wallpaper & Banner Design Studio  •  PRO')),
+      appBar: AppBar(title: const Text('Wallpaper & Banner Design Studio')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text('Ready-made designs · ${_templates.length} templates', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
         Row(children: [

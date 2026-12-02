@@ -19,7 +19,7 @@ class _StudioModel {
  final List<String> resolutions;
  const _StudioModel(this.id,this.label,this.provider,this.durations,this.resolutions);
 }
-const _models=< _StudioModel>[
+final _models=< _StudioModel>[
  _StudioModel('ltx-2.5','LTX 2.5 · Magic Hour','magic_hour',List<int>.generate(60,(i)=>i+1),['480p','720p','1080p']),
  _StudioModel('minimax-h3','MiniMax H3 · Magic Hour','magic_hour',List<int>.generate(30,(i)=>i+1),['480p','720p','1080p']),
  _StudioModel('kling-3.0','Kling 3.0 · Magic Hour','magic_hour',List<int>.generate(13,(i)=>i+3),['720p','1080p','4k']),

@@ -59,7 +59,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(busy||prompt.text.trim().length<3)return;
   if(task=='photo'&&photo==null){setState(()=>error='पहले photo चुनें।');return;}
   if(task=='edit_video'&&videoFile==null){setState(()=>error='पहले edit करने के लिए video चुनें।');return;}
-  setState(()=>{busy=true;error=null;imageUrl=null;imageBytes=null;stage='Secure request तैयार हो रही है…';});
+  setState(() { busy=true; error=null; imageUrl=null; imageBytes=null; stage='Secure request तैयार हो रही है…'; });
   await player?.dispose();player=null;String? requestTask;
   try{
    if(task=='image'){
@@ -88,7 +88,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(saving)return;final bytes=imageBytes;final url=imageUrl??(player!=null?player!.dataSource:null);if(bytes==null&&url==null)return;setState(()=>saving=true);
   try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=(bytes!=null||imageUrl!=null)?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:ext=='png'?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
  }
- void _setTask(String v){if(busy)return;setState(()=>{task=v;error=null;imageUrl=null;imageBytes=null;photo=null;videoFile=null;player?.dispose();player=null;});}
+ void _setTask(String v){if(busy)return;setState(() { task=v; error=null; imageUrl=null; imageBytes=null; photo=null; videoFile=null; player?.dispose(); player=null; });}
  @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('AI Creative Studio')),body:ListView(padding:const EdgeInsets.all(16),children:[
   const Text('Create with AI',style:TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
@@ -112,7 +112,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   ],
   if(task!='image')...[
    const SizedBox(height:14),const Text('AI Model',style:TextStyle(fontWeight:FontWeight.w700)),
-   DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null)setState(()=>{modelId=v;duration=model.durations.contains(duration)?duration:model.durations.first;resolution=model.resolutions.first;});}),
+   DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null)setState(() { modelId=v; duration=_models.firstWhere((m)=>m.id==v).durations.contains(duration)?duration:_models.firstWhere((m)=>m.id==v).durations.first; resolution=_models.firstWhere((m)=>m.id==v).resolutions.first; });}),
    const SizedBox(height:12),const Text('Supported duration',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
    Wrap(spacing:6,runSpacing:6,children:model.durations.map((d)=>ChoiceChip(label:Text(d.toString()+'s'),selected:duration==d,onSelected:busy?null:(_)=>setState(()=>duration=d))).toList()),
    const SizedBox(height:12),const Text('Resolution',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),

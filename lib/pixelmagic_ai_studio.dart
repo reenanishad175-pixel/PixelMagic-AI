@@ -47,6 +47,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  int duration=5;
  bool busy=false,saving=false;
  String? error,stage,imageUrl;
+ String imageExt='jpg';
  Uint8List? imageBytes;
  VideoPlayerController? player;
  Map<String,dynamic> config={};
@@ -67,7 +68,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   await player?.dispose();player=null;String? requestTask;
   try{
    if(task=='image'){
-    if(photo==null){setState(()=>stage='Cloudflare FLUX image बना रहा है…');final r=await _call({'task':'cloudflare_image','prompt':prompt.text.trim()});final b=r['image_base64']?.toString()??'';if(b.isEmpty)throw Exception('Cloudflare ने image नहीं लौटाई।');if(mounted)setState(()=>imageBytes=base64Decode(b));}
+    if(photo==null){setState(()=>stage='Cloudflare FLUX image बना रहा है…');final r=await _call({'task':'cloudflare_image','prompt':prompt.text.trim()});final b=r['image_base64']?.toString()??'';if(b.isEmpty)throw Exception('Cloudflare ने image नहीं लौटाई।');if(mounted)setState(() { imageBytes=base64Decode(b); imageExt=(r['mime_type']?.toString()=='image/png')?'png':'jpg'; });}
     else{setState(()=>stage='Photo upload और edit…');final signed=await _upload(photo!,'edit_photo');final r=await _call({'task':'image_edit','prompt':prompt.text.trim(),'image_url':signed});final id=r['request_id']?.toString();if(id==null)throw Exception('Photo editor ने request ID नहीं लौटाई।');await _pollFal(id,'image_edit');}
     return;
    }
@@ -108,7 +109,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  }
  Future<void> _save() async {
   if(saving)return;final bytes=imageBytes;final url=imageUrl??(player!=null?player!.dataSource:null);if(bytes==null&&url==null)return;setState(()=>saving=true);
-  try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=(bytes!=null||imageUrl!=null)?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else if(await File(url!).exists()){await File(url!).copy(path);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:ext=='png'?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
+  try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=bytes!=null?imageExt:imageUrl!=null?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else if(await File(url!).exists()){await File(url!).copy(path);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:(ext=='png'||ext=='jpg')?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'||ext=='jpg'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
  }
  void _setTask(String v){if(busy)return;setState(() { task=v; error=null; imageUrl=null; imageBytes=null; photo=null; videoFile=null; player?.dispose(); player=null; });}
  @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
@@ -140,7 +141,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    const SizedBox(height:12),const Text('Supported duration',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
    Wrap(spacing:6,runSpacing:6,children:(task=='edit_video'&&modelId=='wan-3.0'?List<int>.generate(14,(i)=>i+2):task=='edit_video'&&modelId=='kling-4.0'?List<int>.generate(28,(i)=>i+3):task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'?List<int>.generate(30,(i)=>i+1):model.durations).map((d)=>ChoiceChip(label:Text(d.toString()+'s'),selected:duration==d,onSelected:busy?null:(_)=>setState(()=>duration=d))).toList()),
    const SizedBox(height:12),const Text('Resolution',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
-   SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v)=>setState(()=>resolution=v.first)),
+   SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v)=>setState(() { resolution=v.first; if(task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'&&duration>30)duration=30; })),
   ],
   const SizedBox(height:14),
   Row(crossAxisAlignment:CrossAxisAlignment.end,children:[Expanded(child:TextField(controller:prompt,minLines:3,maxLines:6,maxLength:2000,decoration:InputDecoration(labelText:task=='image'?(photo==null?'Describe the image':'Photo में क्या बदलना है?'):task=='photo'?'Photo में कैसी movement चाहिए?':task=='edit_video'?'Video में क्या बदलना है?':'Describe your reel'))),VoicePromptButton(enabled:!busy,onRecognized:(w){prompt.value=TextEditingValue(text:w,selection:TextSelection.collapsed(offset:w.length));})]),

@@ -41,13 +41,13 @@ jobs:
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          meta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\\n'
+          meta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n'
           if "com.google.android.gms.ads.APPLICATION_ID" not in s:
               pos = s.find("<application")
               end = s.find(">", pos)
               if pos < 0 or end < 0:
                   raise SystemExit("Android application tag not found")
-              s = s[:end+1] + "\\n" + meta + s[end+1:]
+              s = s[:end+1] + "\n" + meta + s[end+1:]
               p.write_text(s)
           PY
       - name: Configure R8 rules for optional ML Kit scripts

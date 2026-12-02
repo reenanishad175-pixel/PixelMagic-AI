@@ -1,6 +1,8 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:io';
+import 'dart:math';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -20,6 +22,7 @@ const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await MobileAds.instance.initialize();
   if (supabaseKey.isNotEmpty) {
     await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
   }
@@ -675,7 +678,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         const Text('Account & Settings', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        const Text('Your profile, credits, rewards and subscription in one place.',
+        const Text('Your profile, AI coins and ad rewards in one place.',
             style: TextStyle(color: Colors.white60, fontSize: 12)),
         const SizedBox(height: 18),
         Card(
@@ -716,9 +719,7 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 14),
         const CreditsPanel(),
         const SizedBox(height: 14),
-        const DailyRewardsPanel(),
-        const SizedBox(height: 14),
-        const SubscriptionPanel(),
+        const AdCoinsPanel(),
         const SizedBox(height: 14),
         Card(
           color: const Color(0xFF111F2B),
@@ -968,123 +969,107 @@ class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
   );
 }
 
-class DailyRewardsPanel extends StatefulWidget {
-  const DailyRewardsPanel({super.key});
-
+class AdCoinsPanel extends StatefulWidget {
+  const AdCoinsPanel({super.key});
   @override
-  State<DailyRewardsPanel> createState() => _DailyRewardsPanelState();
+  State<AdCoinsPanel> createState() => _AdCoinsPanelState();
 }
-
-class _DailyRewardsPanelState extends State<DailyRewardsPanel> {
-  static const rewards = [1, 3, 5, 7, 10, 15, 20];
-  bool busy = false;
-  Map<String, dynamic>? latest;
-  String? error;
+class _AdCoinsPanelState extends State<AdCoinsPanel> {
+  static const String _testRewardedAdUnit = String.fromEnvironment(
+    'ADMOB_REWARDED_AD_UNIT_ID',
+    defaultValue: 'ca-app-pub-3940256099942544/5224354917',
+  );
+  RewardedAd? _ad;
+  bool _loading = false, _showing = false, _converting = false;
+  int _adCoins = 0, _aiCoins = 0;
+  String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    loadStatus();
-  }
+  void initState() { super.initState(); _refresh(); _loadAd(); }
+  @override
+  void dispose() { _ad?.dispose(); super.dispose(); }
 
-  Future<void> loadStatus() async {
+  Future<void> _refresh() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
     try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user == null) return;
-      final row = await Supabase.instance.client.from('daily_checkins')
-          .select('reward_date,cycle_day,credits_awarded')
-          .eq('user_id', user.id)
-          .order('reward_date', ascending: false)
-          .limit(1)
-          .maybeSingle();
-      if (mounted) setState(() => latest = row);
-    } catch (_) {
-      if (mounted) setState(() => error = 'Could not load daily rewards.');
-    }
-  }
-
-  bool get claimedToday {
-    final date = latest?['reward_date']?.toString();
-    if (date == null) return false;
-    final now = DateTime.now();
-    final today = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    return date == today;
-  }
-
-  Future<void> claim() async {
-    setState(() { busy = true; error = null; });
-    try {
-      final result = await Supabase.instance.client.rpc('claim_daily_reward');
-      await loadStatus();
-      final data = Map<String, dynamic>.from(result as Map);
+      final rows = await Future.wait([
+        Supabase.instance.client.from('ad_coin_wallets').select('balance').eq('user_id', user.id).maybeSingle(),
+        Supabase.instance.client.from('user_credits').select('balance').eq('user_id', user.id).maybeSingle(),
+      ]);
       if (!mounted) return;
-      final added = (data['credits_added'] as num?)?.toInt() ?? 0;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(data['claimed'] == true
-            ? 'You earned $added credits! Keep your 7-day streak going.'
-            : 'Today’s reward has already been claimed.'),
-      ));
-    } catch (_) {
-      if (mounted) setState(() => error = 'Reward could not be claimed. Please try again.');
-    }
-    if (mounted) setState(() => busy = false);
+      setState(() {
+        _adCoins = (rows[0]?['balance'] as num?)?.toInt() ?? 0;
+        _aiCoins = (rows[1]?['balance'] as num?)?.toInt() ?? 0;
+      });
+    } catch (_) { if (mounted) setState(() => _error = 'Could not load coin balances.'); }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final nextDay = claimedToday
-        ? (((latest?['cycle_day'] as num?)?.toInt() ?? 0) >= 7
-            ? 1 : ((latest?['cycle_day'] as num?)?.toInt() ?? 0) + 1)
-        : latest == null ? 1 : (((latest?['cycle_day'] as num?)?.toInt() ?? 0) >= 7
-            ? 1 : ((latest?['cycle_day'] as num?)?.toInt() ?? 0) + 1);
-    return Card(
-      color: const Color(0xFF111F2B),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.calendar_month, color: Color(0xFFFFD479)),
-            const SizedBox(width: 8),
-            const Expanded(child: Text('7-day daily check-in', style: TextStyle(fontWeight: FontWeight.bold))),
-            Text(claimedToday ? 'Claimed today' : 'Day $nextDay next',
-                style: const TextStyle(color: Color(0xFF55DCCB), fontSize: 11)),
-          ]),
-          const SizedBox(height: 12),
-          Row(children: List.generate(7, (i) => Expanded(child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
-            decoration: BoxDecoration(
-              color: (latest?['cycle_day'] as num? ?? 0) >= i + 1
-                  ? const Color(0xFF174A45) : const Color(0xFF1A2632),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: i + 1 == nextDay
-                  ? const Color(0xFF55DCCB) : Colors.white10),
-            ),
-            child: Column(children: [
-              Text('D${i + 1}', style: const TextStyle(fontSize: 9, color: Colors.white60)),
-              const SizedBox(height: 4),
-              const Icon(Icons.bolt, size: 13, color: Color(0xFFFFD479)),
-              Text('${rewards[i]}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-            ]),
-          )))),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: busy || claimedToday ? null : claim,
-            icon: Icon(claimedToday ? Icons.check_circle : Icons.card_giftcard),
-            label: Text(busy ? 'Claiming…' : claimedToday ? 'Come back tomorrow' : 'Claim today’s free credits'),
-          )),
-          if (error != null) Padding(padding: const EdgeInsets.only(top: 8),
-              child: Text(error!, style: const TextStyle(color: Colors.redAccent, fontSize: 11))),
-          const Text('Miss a day? Your 7-day cycle starts again from Day 1. Ad rewards will be added after the ad service is connected.',
-              style: TextStyle(color: Colors.white38, fontSize: 10)),
-        ]),
+  void _loadAd() {
+    if (_loading || _ad != null) return;
+    _loading = true;
+    RewardedAd.load(
+      adUnitId: _testRewardedAdUnit,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (ad) {
+          _loading = false;
+          if (!mounted) { ad.dispose(); return; }
+          setState(() { _ad = ad; _error = null; });
+        },
+        onAdFailedToLoad: (error) {
+          _loading = false;
+          if (mounted) setState(() => _error = 'Ad unavailable right now. Please try again.');
+        },
       ),
     );
   }
-}
 
-class SubscriptionPanel extends StatelessWidget {
-  const SubscriptionPanel({super.key});
+  Future<void> _grantTestAdCoin() async {
+    final id = '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
+    try {
+      await Supabase.instance.client.rpc('claim_ad_coin', params: {'p_transaction_id': id});
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('1 Ad Coin added for the completed test ad.')),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Ad completed, but the coin could not be credited. Please refresh.');
+    }
+  }
+
+  void _watchAd() {
+    final ad = _ad;
+    if (ad == null || _showing) { _loadAd(); return; }
+    setState(() { _showing = true; _ad = null; _error = null; });
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) { ad.dispose(); if (mounted) setState(() => _showing = false); _loadAd(); },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        ad.dispose();
+        if (mounted) {
+          setState(() { _showing = false; _error = 'Ad could not be shown. Please try again.'; });
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ad could not be shown. No coin was awarded.')));
+        }
+        _loadAd();
+      },
+    );
+    ad.show(onUserEarnedReward: (ad, reward) { _grantTestAdCoin(); });
+  }
+
+  Future<void> _convert() async {
+    if (_adCoins < 100 || _converting) return;
+    setState(() { _converting = true; _error = null; });
+    try {
+      final result = await Supabase.instance.client.rpc('convert_ad_coins_to_video_credits');
+      await _refresh();
+      final data = Map<String, dynamic>.from(result as Map);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('100 Ad Coins converted into 5 AI Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; AI balance: ${data['ai_coins_balance']}.'),
+      ));
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Conversion failed. You need at least 100 Ad Coins.');
+    } finally { if (mounted) setState(() => _converting = false); }
+  }
 
   @override
   Widget build(BuildContext context) => Card(
@@ -1093,25 +1078,55 @@ class SubscriptionPanel extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Row(children: [
-          Icon(Icons.check_circle_outline, color: Color(0xFF55DCCB)),
+          Icon(Icons.ondemand_video, color: Color(0xFFFFD479)),
           SizedBox(width: 8),
-          Text('Free creative tools', style: TextStyle(fontWeight: FontWeight.bold)),
+          Expanded(child: Text('Watch Ads & Earn Coins', style: TextStyle(fontWeight: FontWeight.bold))),
         ]),
         const SizedBox(height: 8),
-        const Text(
-          'Photo Editor, Video Editor, PDF tools, Logo & YouTube Design Studio, and Wallpaper & Banner Templates are available without a Pro subscription or purchase.',
-          style: TextStyle(color: Colors.white70, fontSize: 12),
-        ),
-        const Divider(height: 22),
-        const Text('AI Coins are separate', style: TextStyle(
-          color: Color(0xFFFFD479), fontWeight: FontWeight.bold, fontSize: 12)),
-        const SizedBox(height: 4),
-        const Text(
-          'AI photo/video generation and other paid AI services may use AI coins. Making the editing and design tools free does not change your AI coin balance or usage rules.',
-          style: TextStyle(color: Colors.white70, fontSize: 11),
-        ),
+        const Text('Watch one complete rewarded ad and earn 1 Ad Coin.', style: TextStyle(color: Colors.white70, fontSize: 12)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: _coinTile('Ad Coins', _adCoins, Icons.play_circle_outline)),
+          const SizedBox(width: 8),
+          Expanded(child: _coinTile('AI Coins', _aiCoins, Icons.auto_awesome)),
+        ]),
+        const SizedBox(height: 10),
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(
+          value: (_adCoins % 100) / 100, minHeight: 7, backgroundColor: Colors.white12, color: const Color(0xFF55DCCB),
+        )),
+        const SizedBox(height: 7),
+        const Text('100 Ad Coins = 5 AI Video Coins', style: TextStyle(color: Color(0xFFFFD479), fontWeight: FontWeight.w700, fontSize: 12)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(
+            onPressed: _ad == null || _showing ? null : _watchAd,
+            icon: const Icon(Icons.play_arrow),
+            label: Text(_showing ? 'Ad running…' : _ad == null ? (_loading ? 'Loading ad…' : 'Ad unavailable') : 'Watch ad · +1'),
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: FilledButton(
+            onPressed: _adCoins >= 100 && !_converting ? _convert : null,
+            child: Text(_converting ? 'Converting…' : 'Convert 100 → 5'),
+          )),
+        ]),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 11))),
+        const SizedBox(height: 5),
+        const Text('Only a completed rewarded ad earns a coin. Every 100 Ad Coins can be exchanged for 5 AI Video Coins.', style: TextStyle(color: Colors.white38, fontSize: 10)),
       ]),
     ),
+  );
+
+  Widget _coinTile(String label, int value, IconData icon) => Container(
+    padding: const EdgeInsets.all(11),
+    decoration: BoxDecoration(color: const Color(0xFF192A35), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF31535A))),
+    child: Row(children: [
+      Icon(icon, color: const Color(0xFF55DCCB), size: 19),
+      const SizedBox(width: 7),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$value', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+        Text(label, style: const TextStyle(fontSize: 10, color: Colors.white60)),
+      ])),
+    ]),
   );
 }
 

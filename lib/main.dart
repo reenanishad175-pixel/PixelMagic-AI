@@ -981,7 +981,7 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
   );
   RewardedAd? _ad;
   bool _loading = false, _showing = false, _converting = false;
-  int _adCoins = 0, _aiCoins = 0;
+  int _adCoins = 0, _videoCoins = 0;
   String? _error;
 
   @override
@@ -995,12 +995,12 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
     try {
       final rows = await Future.wait([
         Supabase.instance.client.from('ad_coin_wallets').select('balance').eq('user_id', user.id).maybeSingle(),
-        Supabase.instance.client.from('user_credits').select('balance').eq('user_id', user.id).maybeSingle(),
+        Supabase.instance.client.from('user_video_credits').select('balance').eq('user_id', user.id).maybeSingle(),
       ]);
       if (!mounted) return;
       setState(() {
         _adCoins = (rows[0]?['balance'] as num?)?.toInt() ?? 0;
-        _aiCoins = (rows[1]?['balance'] as num?)?.toInt() ?? 0;
+        _videoCoins = (rows[1]?['balance'] as num?)?.toInt() ?? 0;
       });
     } catch (_) { if (mounted) setState(() => _error = 'Could not load coin balances.'); }
   }
@@ -1064,7 +1064,7 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
       await _refresh();
       final data = Map<String, dynamic>.from(result as Map);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('100 Ad Coins converted into 5 AI Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; AI balance: ${data['ai_coins_balance']}.'),
+        content: Text('100 Ad Coins converted into 5 Video Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; Video balance: ${data['video_coins_balance']}.'),
       ));
     } catch (_) {
       if (mounted) setState(() => _error = 'Conversion failed. You need at least 100 Ad Coins.');
@@ -1088,14 +1088,14 @@ class _AdCoinsPanelState extends State<AdCoinsPanel> {
         Row(children: [
           Expanded(child: _coinTile('Ad Coins', _adCoins, Icons.play_circle_outline)),
           const SizedBox(width: 8),
-          Expanded(child: _coinTile('AI Coins', _aiCoins, Icons.auto_awesome)),
+          Expanded(child: _coinTile('Video Coins', _videoCoins, Icons.movie_creation_outlined)),
         ]),
         const SizedBox(height: 10),
         ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(
           value: (_adCoins % 100) / 100, minHeight: 7, backgroundColor: Colors.white12, color: const Color(0xFF55DCCB),
         )),
         const SizedBox(height: 7),
-        const Text('100 Ad Coins = 5 AI Video Coins', style: TextStyle(color: Color(0xFFFFD479), fontWeight: FontWeight.w700, fontSize: 12)),
+        const Text('100 Ad Coins = 5 Video Coins', style: TextStyle(color: Color(0xFFFFD479), fontWeight: FontWeight.w700, fontSize: 12)),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: OutlinedButton.icon(

@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'local_editors.dart';
 import 'pro_editors.dart';
 import 'local_downloads.dart';
 import 'local_background_remover.dart';

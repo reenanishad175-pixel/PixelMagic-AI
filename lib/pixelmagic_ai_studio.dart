@@ -65,7 +65,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(task=='photo'&&photo==null){setState(()=>error='पहले photo चुनें।');return;}
   if(task=='edit_video'&&videoFile==null){setState(()=>error='पहले edit करने के लिए video चुनें।');return;}
   setState(() { busy=true; error=null; imageUrl=null; imageBytes=null; stage='Secure request तैयार हो रही है…'; });
-  await player?.dispose();player=null;String? requestTask;
+  await player?.dispose();player=null;String? requestTask;String? videoCreditReservation;
   try{
    if(task=='image'){
     if(photo==null){setState(()=>stage='Cloudflare FLUX image बना रहा है…');final r=await _call({'task':'cloudflare_image','prompt':prompt.text.trim()});final b=r['image_base64']?.toString()??'';if(b.isEmpty)throw Exception('Cloudflare ने image नहीं लौटाई।');if(mounted)setState(() { imageBytes=base64Decode(b); imageExt=(r['mime_type']?.toString()=='image/png')?'png':'jpg'; });}
@@ -78,6 +78,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
    final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'};
    if(isPhoto)body['image_url']=mediaUrl;if(isEdit){if(model.provider!='magic_hour')throw Exception('Existing video editing के लिए Magic Hour model चुनें।');body['video_url']=mediaUrl;}
+   final reserve=await Supabase.instance.client.rpc('reserve_video_credit');final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');
    final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
    Map<String,dynamic>? s;
    for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}
@@ -85,6 +86,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    final result=await _call({'task':requestTask,'action':'result','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});
    final url=requestTask=='magic_hour'?result['video_url']?.toString():(result['video'] is Map?result['video']['url']?.toString():null);
    if(url==null||url.isEmpty)throw Exception('Generated video URL नहीं मिला।');
+   await Supabase.instance.client.rpc('complete_video_credit',params:{'p_reservation_id':videoCreditReservation});videoCreditReservation=null;
    VideoPlayerController p;
    if(isPhoto&&backgroundVideo!=null){
     setState(()=>stage='Background video के साथ reel compose हो रही है…');
@@ -104,7 +106,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
     p=VideoPlayerController.file(File(mergedPath));
    }else{p=VideoPlayerController.networkUrl(Uri.parse(url));}
    await p.initialize();if(!mounted){await p.dispose();return;}setState(()=>player=p);
-  }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+  }catch(e){if(videoCreditReservation!=null){try{await Supabase.instance.client.rpc('refund_video_credit',params:{'p_reservation_id':videoCreditReservation});}catch(_){}}if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> _save() async {

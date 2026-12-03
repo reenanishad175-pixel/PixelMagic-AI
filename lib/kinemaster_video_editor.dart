@@ -638,7 +638,8 @@ class _KineMasterVideoEditorScreenState
 
     try {
       var renderSource = _video!;
-      if (_playbackSpeed != 1 || _speedRamp != null || _reverseVideo) {
+      final speedRenderApplied = _playbackSpeed != 1 || _speedRamp != null || _reverseVideo;
+      if (speedRenderApplied) {
         final cache = await getApplicationCacheDirectory();
         final speedPath = cache.path + '/pixelmagic_speed_' +
             DateTime.now().microsecondsSinceEpoch.toString() + '.mp4';
@@ -649,6 +650,8 @@ class _KineMasterVideoEditorScreenState
             videoSegments: [
               VideoSegment(
                 video: _video!,
+                startTime: parameters.startTime,
+                endTime: parameters.endTime,
                 playbackSpeed: _speedRamp == null ? _playbackSpeed : null,
                 speedRamp: _speedRamp,
                 reverseVideo: _reverseVideo,
@@ -736,8 +739,8 @@ class _KineMasterVideoEditorScreenState
             .map((matrix) => ColorFilter(matrix: matrix))
             .toList(),
         effects: _effects.value,
-        startTime: parameters.startTime,
-        endTime: parameters.endTime,
+        startTime: speedRenderApplied ? null : parameters.startTime,
+        endTime: speedRenderApplied ? null : parameters.endTime,
         transform: parameters.isTransformed
             ? ExportTransform(
                 width: parameters.cropWidth,

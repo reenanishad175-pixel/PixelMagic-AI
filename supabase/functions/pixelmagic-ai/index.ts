@@ -56,6 +56,38 @@ Deno.serve(async(req:Request)=>{
   if(task==="magic_hour"){
    const key=Deno.env.get("MAGIC_HOUR_API_KEY");if(!key)return json({error:"Add MAGIC_HOUR_API_KEY to Supabase Edge Function Secrets."},503);
    const model=String(b.model||"ltx-2.5"),cfg=mh[model];if(!cfg)return json({error:"Unsupported Magic Hour model."},400);
+   if(action==="estimate_edit_quote"||action==="reserve_edit_credit"){
+    if(!["ltx-2.5","wan-3.0","kling-4.0"].includes(model))return json({error:"This model does not support AI video editing."},400);
+    const duration=Number(b.duration),resolution=String(b.resolution||"480p");
+    if(!Number.isInteger(duration)||duration<1||duration>60)return json({error:"Invalid edit duration."},400);
+    if(!cfg.r.includes(resolution))return json({error:"This resolution is not supported by the selected edit model."},400);
+    if(model==="wan-3.0"&&duration>15)return json({error:"Wan 3.0 Video Editor supports 2–15 seconds."},400);
+    if(model==="kling-4.0"&&(duration<3||duration>30))return json({error:"Kling 4.0 Video Editor supports 3–30 seconds."},400);
+    if(model==="ltx-2.5"&&resolution==="1080p"&&duration>30)return json({error:"LTX 2.5 Video Editor supports up to 30 seconds at 1080p."},400);
+    const supabaseUrl=Deno.env.get("SUPABASE_URL"),anonKey=Deno.env.get("SUPABASE_ANON_KEY"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const authorization=req.headers.get("Authorization")||"";
+    if(!supabaseUrl||!anonKey||!serviceKey)return json({error:"Secure edit pricing is not configured on the server."},503);
+    if(!/^Bearer\s+\S+$/i.test(authorization))return json({error:"Sign in to get an edit price."},401);
+    const authResponse=await fetch(supabaseUrl+"/auth/v1/user",{headers:{apikey:anonKey,Authorization:authorization}});
+    const authUser=await read(authResponse);
+    if(!authResponse.ok||!authUser.id)return json({error:"Your session expired. Please sign in again."},401);
+    const estimateUrl=new URL("https://api.magichour.ai/v1/estimate/video");
+    estimateUrl.searchParams.set("tool","ai-video-editor");
+    estimateUrl.searchParams.set("start_seconds","0");
+    estimateUrl.searchParams.set("end_seconds",String(duration));
+    estimateUrl.searchParams.set("model",model);
+    estimateUrl.searchParams.set("resolution",resolution);
+    const estimateResponse=await fetch(estimateUrl.toString(),{headers:{Authorization:"Bearer "+key,Accept:"application/json"}});
+    const estimateData=await read(estimateResponse);
+    if(!estimateResponse.ok)return json({error:estimateData.message||estimateData.error||"Magic Hour could not estimate this edit."},estimateResponse.status);
+    const providerCredits=Number(estimateData.estimated_credits);
+    if(!Number.isSafeInteger(providerCredits)||providerCredits<1)return json({error:"Magic Hour returned an invalid edit estimate."},502);
+    const rpcName=action==="reserve_edit_credit"?"reserve_video_edit_credit":"quote_video_edit_credit";
+    const rpcResponse=await fetch(supabaseUrl+"/rest/v1/rpc/"+rpcName,{method:"POST",headers:{apikey:serviceKey,Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},body:JSON.stringify({p_user_id:authUser.id,p_model_id:model,p_duration_seconds:duration,p_resolution:resolution,p_provider_credits:providerCredits})});
+    const rpcData=await read(rpcResponse);
+    if(!rpcResponse.ok)return json({error:rpcData.message||rpcData.error||"Could not calculate or reserve edit credits."},rpcResponse.status);
+    return json(rpcData);
+   }
    if(action==="status"||action==="result"){const id=String(b.request_id||"");if(!/^[a-zA-Z0-9_-]{8,128}$/.test(id))return json({error:"Invalid request id."},400);const r=await fetch("https://api.magichour.ai/v1/video-projects/"+id,{headers:{Authorization:"Bearer "+key}});const d=await read(r);if(!r.ok)return json(d,r.status);const s=String(d.status||"").toLowerCase();const file=Array.isArray(d.downloads)?d.downloads.find((x:any)=>x&&x.url):null;return json({status:s==="complete"||s==="completed"?"COMPLETED":s==="failed"||s==="error"?"FAILED":s.toUpperCase(),video_url:file?.url||d.video_url||d.url||null,error:d.error?.message||d.error||null});}
    const duration=Number(b.duration),resolution=String(b.resolution||"480p"),kind=String(b.video_kind||"text"),prompt=String(b.prompt||"").trim();
    if(!cfg.d.includes(duration))return json({error:"Selected duration is not supported by "+model+"."},400);

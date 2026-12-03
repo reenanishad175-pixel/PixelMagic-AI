@@ -608,13 +608,14 @@ class _KineMasterVideoEditorScreenState
         onStartTimeChange: (position) => _audioPlayer.seek(position),
         onBalanceChange: _balanceAudio,
         onBuildWaveformSelector: (audio, videoDuration, onStartTimeChanged) {
-          return AudioWaveform.interactive(
+          return AudioWaveform.streaming(
             config: WaveformConfigs(
               video: EditorVideo.file(audio.audio.file!.path),
               resolution: WaveformResolution.medium,
             ),
             currentPosition: audio.startTime ?? Duration.zero,
             onSeek: onStartTimeChanged,
+            showPositionIndicator: true,
             style: const WaveformStyle(height: 58),
           );
         },

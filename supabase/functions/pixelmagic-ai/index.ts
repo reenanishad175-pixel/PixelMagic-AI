@@ -67,6 +67,7 @@ Deno.serve(async(req:Request)=>{
    if(kind==="edit_video"){if(!/^https:\/\//.test(String(b.video_url||"")))return json({error:"Upload a video first."},400);assets={video_file_path:await mhUpload(key,String(b.video_url),"video")};endpoint="ai-video-editor";}
    const payload:any={name:"PixelMagic AI Studio",start_seconds:0,end_seconds:duration,model:model,resolution:resolution,style:{prompt:prompt}};
    if(endpoint==="text-to-video")payload.aspect_ratio="9:16";else payload.assets=assets;
+   if(endpoint==="text-to-video"||endpoint==="image-to-video")payload.audio=b.audio===true;
    const r=await fetch("https://api.magichour.ai/v1/"+endpoint,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await read(r);
    if(!r.ok)return json({error:d.message||d.error||"Magic Hour generation failed."},r.status);if(!d.id)return json({error:"Magic Hour returned no project id."},502);return json({request_id:d.id,provider:"magic_hour",credits_charged:d.credits_charged});
   }

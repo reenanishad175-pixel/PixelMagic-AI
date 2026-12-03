@@ -23,6 +23,7 @@ dependencies:
   ffmpeg_kit_flutter_new_video: ^2.5.8
   pro_video_editor: ^2.56.0
   pro_image_editor: ^12.4.7
+  audioplayers: ^6.7.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

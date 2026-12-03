@@ -59,7 +59,17 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  bool get useAudio => audioAvailable && includeAudio;
  @override void initState(){super.initState();task=widget.initialTask=='gemini_image'?'image':widget.initialTask;_checkConfig();if(task!='image')_refreshQuote();}
  Future<void> _checkConfig() async {try{final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:{'action':'config_check'});if(mounted&&r.data is Map)setState(()=>config=Map<String,dynamic>.from(r.data));}catch(_){}}
- Future<void> _refreshQuote() async {if(task=='image')return;setState(()=>quoteLoading=true);try{final raw=await Supabase.instance.client.rpc('quote_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});if(mounted)setState(()=>videoQuote=Map<String,dynamic>.from(raw as Map));}catch(e){if(mounted)setState(()=>quoteError=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>quoteLoading=false);}}
+ Future<void> _refreshQuote() async {
+  if(task=='image')return;
+  setState((){quoteLoading=true;quoteError=null;videoQuote=null;});
+  try{
+   final raw=task=='edit_video'
+    ?await _call({'task':'magic_hour','action':'estimate_edit_quote','video_kind':'edit_video','model':modelId,'duration':duration,'resolution':resolution})
+    :await Supabase.instance.client.rpc('quote_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});
+   if(mounted)setState(()=>videoQuote=Map<String,dynamic>.from(raw as Map));
+  }catch(e){if(mounted)setState(()=>quoteError=e.toString().replaceFirst('Exception: ',''));}
+  finally{if(mounted)setState(()=>quoteLoading=false);}
+ }
  Future<Map<String,dynamic>> _call(Map<String,dynamic> b) async {final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:b);if(r.status<200||r.status>=300){final d=r.data;throw Exception(d is Map?(d['error']??'AI request failed').toString():'AI request failed ('+r.status.toString()+')');}if(r.data is! Map)throw Exception('Unexpected AI response.');return Map<String,dynamic>.from(r.data as Map);}
  Future<void> _pickPhoto() async {final f=await picker.pickImage(source:ImageSource.gallery,imageQuality:90);if(f!=null&&mounted)setState(()=>photo=f);}
  Future<void> _pickVideo() async {final f=await picker.pickVideo(source:ImageSource.gallery);if(f!=null&&mounted)setState(()=>videoFile=f);}
@@ -84,7 +94,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
    final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'};
    if(isPhoto)body['image_url']=mediaUrl;if(requestTask=='magic_hour'&&!isEdit)body['audio']=useAudio;if(isEdit){if(model.provider!='magic_hour')throw Exception('Existing video editing के लिए Magic Hour model चुनें।');body['video_url']=mediaUrl;}
-   final reserve=await Supabase.instance.client.rpc('reserve_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');if(mounted)setState(()=>stage='${reserveData['coins_reserved']} Video Coins reserve हुए · अंतिम कीमत ₹${reserveData['charge_inr']}…');
+   final reserve=isEdit?await _call({'task':'magic_hour','action':'reserve_edit_credit','video_kind':'edit_video','model':modelId,'duration':duration,'resolution':resolution}):await Supabase.instance.client.rpc('reserve_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');if(mounted)setState(()=>stage='${reserveData['coins_reserved']} Video Coins reserve हुए · अंतिम कीमत ₹${reserveData['charge_inr']}…');
    final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
    Map<String,dynamic>? s;
    for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}

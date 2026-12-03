@@ -1,6 +1,5 @@
 // ignore_for_file: deprecated_member_use, prefer_interpolation_to_compose_strings
 
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
@@ -404,7 +403,7 @@ class _KineMasterVideoEditorScreenState
     await _audioPlayer.play(
       DeviceFileSource(audio.file!.path),
       position: track.audioStartTime ?? Duration.zero,
-      volume: track.volume.clamp(0.0, 1.0),
+      volume: track.volume.clamp(0.0, 1.0).toDouble(),
     );
   }
 
@@ -679,7 +678,8 @@ class _KineMasterVideoEditorScreenState
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: _editorPanel,
-      builder: (sheetContext) => SafeArea(
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => SafeArea(
         child: SizedBox(
           height: MediaQuery.sizeOf(sheetContext).height * 0.68,
           child: Column(
@@ -719,9 +719,9 @@ class _KineMasterVideoEditorScreenState
                         max: 1500,
                         divisions: 13,
                         value: _transitionDuration.inMilliseconds.toDouble(),
-                        onChanged: (value) => setState(() {
+                        onChanged: (value) => refreshSheet(() => setState(() {
                           _transitionDuration = Duration(milliseconds: value.round());
-                        }),
+                        })),
                       ),
                     ),
                     Text((_transitionDuration.inMilliseconds / 1000).toStringAsFixed(1) + 's'),
@@ -731,6 +731,7 @@ class _KineMasterVideoEditorScreenState
             ],
           ),
         ),
+      ),
       ),
     );
   }

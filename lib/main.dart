@@ -62,7 +62,11 @@ class PixelMagicApp extends StatelessWidget {
         border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
       ),
     ),
-    home: startupError != null\n        ? StartupErrorScreen(message: startupError!)\n        : supabaseKey.isEmpty ? const SetupScreen() : const AuthGate(),
+    home: startupError != null
+            ? StartupErrorScreen(message: startupError!)
+            : supabaseKey.isEmpty
+                ? const SetupScreen()
+                : const AuthGate(),
   );
 }
 

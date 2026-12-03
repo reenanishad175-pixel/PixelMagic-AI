@@ -4,16 +4,35 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/rendering.dart';
 import 'package:gal/gal.dart';
 import 'package:file_picker/file_picker.dart';
 import 'local_video_engine.dart';
 import 'video_export_options.dart';
 import 'local_downloads.dart';
-import 'design_studio.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
+
+
+Future<String?> exportPreviewAtSocialSize({required BuildContext context, required GlobalKey previewKey}) async {
+  final settings = await showVideoExportSettingsDialog(context);
+  if (settings == null || !context.mounted) return null;
+  final boundary = previewKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+  if (boundary == null) throw Exception('Photo preview is not ready.');
+  final image = await boundary.toImage(pixelRatio: 2);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  if (data == null) throw Exception('Could not render the photo.');
+  final decoded = img.decodeImage(data.buffer.asUint8List());
+  if (decoded == null) throw Exception('Could not process the photo preview.');
+  final resized = img.copyResize(decoded, width: settings.width, height: settings.height);
+  final path = await LocalDownloads.saveImageBytes(img.encodePng(resized));
+  await Gal.requestAccess();
+  await Gal.putImage(path);
+  return path;
+}
 
 const _accent = Color(0xFF55DCCB);
 const _identity = <double>[1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0];

@@ -637,6 +637,32 @@ class _KineMasterVideoEditorScreenState
     }
 
     try {
+      var renderSource = _video!;
+      if (_playbackSpeed != 1 || _speedRamp != null || _reverseVideo) {
+        final cache = await getApplicationCacheDirectory();
+        final speedPath = cache.path + '/pixelmagic_speed_' +
+            DateTime.now().microsecondsSinceEpoch.toString() + '.mp4';
+        await _engine.renderVideoToFile(
+          speedPath,
+          VideoRenderData(
+            id: _taskId + '-speed',
+            videoSegments: [
+              VideoSegment(
+                video: _video!,
+                playbackSpeed: _speedRamp == null ? _playbackSpeed : null,
+                speedRamp: _speedRamp,
+                reverseVideo: _reverseVideo,
+                frameBlending: _playbackSpeed < 1 || _speedRamp != null,
+              ),
+            ],
+            outputFormat: VideoOutputFormat.mp4,
+            maxFrameRate: 60,
+            bitrate: 16000000,
+          ),
+        );
+        renderSource = EditorVideo.file(speedPath);
+      }
+
       final selectedAudio = parameters.audioTracks;
       var originalVolume = 1.0;
       for (final track in selectedAudio) {
@@ -654,6 +680,8 @@ class _KineMasterVideoEditorScreenState
           VideoAudioTrack(
             path: audioPath,
             volume: overlayVolume,
+            playbackSpeed: _speedRamp == null ? _playbackSpeed : 1,
+            speedRamp: _speedRamp,
             loop: track.loop,
             audioStartTime: track.audioStartTime,
             audioEndTime: track.audioEndTime,
@@ -662,12 +690,44 @@ class _KineMasterVideoEditorScreenState
           ),
         );
       }
+      final canvas = _metadata!.resolution;
+      final pipWidth = canvas.width * _overlaySizeFactor;
+      final pipHeight = canvas.height * _overlaySizeFactor;
+      const margin = 24.0;
+      final pipOffset = switch (_overlayCorner) {
+        _OverlayCorner.topLeft => const Offset(margin, margin),
+        _OverlayCorner.topRight => Offset(canvas.width - pipWidth - margin, margin),
+        _OverlayCorner.bottomLeft => Offset(margin, canvas.height - pipHeight - margin),
+        _OverlayCorner.bottomRight => Offset(canvas.width - pipWidth - margin, canvas.height - pipHeight - margin),
+      };
+      final composition = _overlayVideoPath == null
+          ? null
+          : VideoComposition(
+              canvasSize: canvas,
+              layers: [
+                VideoLayer(
+                  clips: [VideoSegment(video: renderSource, volume: originalVolume)],
+                ),
+                VideoLayer(
+                  clips: [VideoSegment(video: EditorVideo.file(_overlayVideoPath!), volume: 0)],
+                  transform: SegmentTransform(
+                    offset: pipOffset,
+                    size: Size(pipWidth, pipHeight),
+                    fit: SegmentFit.cover,
+                  ),
+                  chromaKey: _useGreenScreen ? const ChromaKey.greenScreen() : null,
+                ),
+              ],
+            );
       final renderData = VideoRenderData(
         id: _taskId,
-        videoSegments: [VideoSegment(video: _video!, volume: originalVolume)],
+        videoSegments: composition == null
+            ? [VideoSegment(video: renderSource, volume: originalVolume)]
+            : null,
+        composition: composition,
         audioTracks: renderedAudioTracks,
         outputFormat: VideoOutputFormat.mp4,
-        enableAudio: _proController?.isAudioEnabled ?? true,
+        enableAudio: true,
         imageLayers: parameters.layers.isNotEmpty
             ? [ImageLayer(image: EditorLayerImage.memory(parameters.image))]
             : null,
@@ -980,6 +1040,22 @@ class _KineMasterVideoEditorScreenState
                 backgroundColor: const Color(0xFF254D50),
                 onPressed: _showEffects,
                 child: const Icon(Icons.auto_awesome, color: _editorAccent),
+              ),
+              const SizedBox(height: 8),
+              FloatingActionButton.small(
+                heroTag: 'pixelmagic-speed',
+                tooltip: 'Speed and speed ramp',
+                backgroundColor: const Color(0xFF254D50),
+                onPressed: _showSpeedOptions,
+                child: const Icon(Icons.speed, color: _editorAccent),
+              ),
+              const SizedBox(height: 8),
+              FloatingActionButton.small(
+                heroTag: 'pixelmagic-pip',
+                tooltip: 'Video overlay / green screen',
+                backgroundColor: const Color(0xFF254D50),
+                onPressed: _showOverlayControls,
+                child: const Icon(Icons.picture_in_picture_alt, color: _editorAccent),
               ),
               const SizedBox(height: 8),
               FloatingActionButton.small(

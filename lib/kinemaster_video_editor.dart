@@ -1,9 +1,13 @@
+// ignore_for_file: deprecated_member_use, prefer_interpolation_to_compose_strings
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
@@ -27,6 +31,9 @@ class KineMasterVideoEditorScreen extends StatefulWidget {
 class _KineMasterVideoEditorScreenState
     extends State<KineMasterVideoEditorScreen> {
   final _picker = ImagePicker();
+  final _audioPlayer = AudioPlayer();
+  final List<AudioTrack> _audioTracks = [];
+  List<ImageProvider<Object>>? _thumbnails;
   final _editorKey = GlobalKey<ProImageEditorState>();
   final _engine = ProVideoEditor.instance;
   final _taskId = DateTime.now().microsecondsSinceEpoch.toString();
@@ -59,6 +66,7 @@ class _KineMasterVideoEditorScreenState
   void dispose() {
     _videoController?.removeListener(_onPlayerTick);
     _videoController?.dispose();
+    _audioPlayer.dispose();
     _effects.dispose();
     _playhead.dispose();
     super.dispose();
@@ -117,6 +125,7 @@ class _KineMasterVideoEditorScreenState
       ),
     );
     final providers = thumbs.map((bytes) => MemoryImage(bytes)).toList();
+    _thumbnails = providers;
 
     if (createConfigs) {
       final initialClip = VideoClip(
@@ -169,7 +178,7 @@ class _KineMasterVideoEditorScreenState
           PaintMode.eraser,
         ],
       ),
-      audioEditor: AudioEditorConfigs(audioTracks: const []),
+      audioEditor: AudioEditorConfigs(audioTracks: _audioTracks),
       clipsEditor: ClipsEditorConfigs(clips: [initialClip]),
       videoEditor: const VideoEditorConfigs(
         initialMuted: false,
@@ -340,6 +349,7 @@ class _KineMasterVideoEditorScreenState
           initialResolution: _metadata!.resolution,
           videoDuration: _metadata!.duration,
           fileSize: _metadata!.fileSize,
+          thumbnails: _thumbnails,
         )..initialize(
             configsFunction: () => _configs!.videoEditor,
             callbacksAudioFunction: () =>
@@ -356,6 +366,62 @@ class _KineMasterVideoEditorScreenState
       if (mounted) setState(() => _busy = false);
     }
   }
+
+
+  Future<void> _addMusicTrack() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.audio);
+    final path = result?.files.single.path;
+    if (path == null || !mounted) return;
+    try {
+      await _audioPlayer.setSourceDeviceFile(path);
+      final duration = await _audioPlayer.getDuration() ?? Duration.zero;
+      _audioTracks.add(
+        AudioTrack(
+          id: 'audio-' + DateTime.now().microsecondsSinceEpoch.toString(),
+          title: result!.files.single.name,
+          subtitle: 'Device audio',
+          duration: duration,
+          audio: EditorAudio.file(File(path)),
+        ),
+      );
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Audio track added. Open Audio to place it on the timeline.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Audio could not be loaded: ' + e.toString())),
+        );
+      }
+    }
+  }
+
+  Future<void> _playAudioTrack(AudioTrack track) async {
+    final audio = track.audio;
+    if (!audio.hasFile) return;
+    await _audioPlayer.setReleaseMode(track.loop ? ReleaseMode.loop : ReleaseMode.stop);
+    await _audioPlayer.play(
+      DeviceFileSource(audio.file!.path),
+      position: track.audioStartTime ?? Duration.zero,
+      volume: track.volume.clamp(0.0, 1.0),
+    );
+  }
+
+  Future<void> _balanceAudio(double balance) async {
+    final overlayVolume = balance < 0 ? 1 + balance : 1.0;
+    final originalVolume = balance > 0 ? 1 - balance : 1.0;
+    await _audioPlayer.setVolume(overlayVolume);
+    await _videoController?.setVolume(originalVolume);
+  }
+
+  AudioEditorCallbacks _audioCallbacks() => AudioEditorCallbacks(
+        onPlay: _playAudioTrack,
+        onStop: (_) => _audioPlayer.stop(),
+        onMuteToggle: (muted) => _audioPlayer.setVolume(muted ? 0 : 1),
+        onStartTimeChange: (position) => _audioPlayer.seek(position),
+        onBalanceChange: _balanceAudio,
+      );
 
   Future<void> _generateVideo(CompleteParameters parameters) async {
     final directory = await getApplicationDocumentsDirectory();
@@ -387,9 +453,35 @@ class _KineMasterVideoEditorScreenState
     }
 
     try {
+      final selectedAudio = parameters.audioTracks;
+      var originalVolume = 1.0;
+      for (final track in selectedAudio) {
+        if (track.volumeBalance > 0) {
+          originalVolume = (1 - track.volumeBalance).clamp(0.0, 1.0);
+        }
+      }
+      final renderedAudioTracks = <VideoAudioTrack>[];
+      for (final track in selectedAudio) {
+        final audioPath = await track.audio.safeFilePath();
+        final overlayVolume = track.volumeBalance < 0
+            ? track.volume * (1 + track.volumeBalance)
+            : track.volume;
+        renderedAudioTracks.add(
+          VideoAudioTrack(
+            path: audioPath,
+            volume: overlayVolume,
+            loop: track.loop,
+            audioStartTime: track.audioStartTime,
+            audioEndTime: track.audioEndTime,
+            startTime: track.startTime,
+            endTime: track.endTime,
+          ),
+        );
+      }
       final renderData = VideoRenderData(
         id: _taskId,
-        videoSegments: [VideoSegment(video: _video!)],
+        videoSegments: [VideoSegment(video: _video!, volume: originalVolume)],
+        audioTracks: renderedAudioTracks,
         outputFormat: VideoOutputFormat.mp4,
         enableAudio: _proController?.isAudioEnabled ?? true,
         imageLayers: parameters.layers.isNotEmpty
@@ -451,6 +543,7 @@ class _KineMasterVideoEditorScreenState
         const SnackBar(content: Text('आपका एडिटेड वीडियो सेव है।')),
       );
     }
+    _audioPlayer.stop();
     Navigator.of(context).pop();
   }
 
@@ -676,7 +769,7 @@ class _KineMasterVideoEditorScreenState
                 _playhead.value = span.start;
               },
             ),
-            audioEditorCallbacks: const AudioEditorCallbacks(),
+            audioEditorCallbacks: _audioCallbacks(),
             clipsEditorCallbacks: ClipsEditorCallbacks(
               onBuildPlayer: (proController, clip) => _ClipPreviewer(
                 proController: proController,
@@ -701,6 +794,14 @@ class _KineMasterVideoEditorScreenState
                 backgroundColor: const Color(0xFF254D50),
                 onPressed: _showEffects,
                 child: const Icon(Icons.auto_awesome, color: _editorAccent),
+              ),
+              const SizedBox(height: 8),
+              FloatingActionButton.small(
+                heroTag: 'pixelmagic-audio',
+                tooltip: 'Add music track',
+                backgroundColor: const Color(0xFF254D50),
+                onPressed: _addMusicTrack,
+                child: const Icon(Icons.music_note, color: _editorAccent),
               ),
               const SizedBox(height: 8),
               FloatingActionButton.small(

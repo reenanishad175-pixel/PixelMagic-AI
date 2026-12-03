@@ -41,7 +41,7 @@ class PixelMagicAiStudio extends StatefulWidget {
 class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  final prompt=TextEditingController();
  final picker=ImagePicker();
- XFile? photo,videoFile,backgroundVideo;
+ XFile? photo,backgroundVideo;
  late String task;
  String modelId='ltx-2.5',resolution='480p';
  int duration=5;
@@ -55,9 +55,9 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  bool quoteLoading=false;
  String? quoteError;
  _StudioModel get model=>_models.firstWhere((m)=>m.id==modelId);
- bool get audioAvailable => task!='edit_video' && model.provider=='magic_hour';
+ bool get audioAvailable => model.provider=='magic_hour';
  bool get useAudio => audioAvailable && includeAudio;
- @override void initState(){super.initState();task=widget.initialTask=='gemini_image'?'image':widget.initialTask;_checkConfig();if(task!='image')_refreshQuote();}
+ @override void initState(){super.initState();task=['image','text','photo'].contains(widget.initialTask)?widget.initialTask:'image';if(task=='gemini_image')task='image';_checkConfig();if(task!='image')_refreshQuote();}
  Future<void> _checkConfig() async {try{final r=await Supabase.instance.client.functions.invoke('pixelmagic-ai',body:{'action':'config_check'});if(mounted&&r.data is Map)setState(()=>config=Map<String,dynamic>.from(r.data));}catch(_){}}
  Future<void> _refreshQuote() async {
   if(task=='image')return;
@@ -90,9 +90,9 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    }
    final isPhoto=task=='photo',isEdit=task=='edit_video';
    String? mediaUrl;
-   if(isPhoto||isEdit){setState(()=>stage='Media secure storage में upload हो रहा है…');mediaUrl=await _upload(isPhoto?photo!:videoFile!,isPhoto?'reel_photo':'edit_video');}
+   if(isPhoto){setState(()=>stage='Photo secure storage में upload हो रहा है…');mediaUrl=await _upload(photo!,'reel_photo');}
    requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
-   final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'};
+   final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':'text'};
    if(isPhoto)body['image_url']=mediaUrl;if(requestTask=='magic_hour'&&!isEdit)body['audio']=useAudio;if(isEdit){if(model.provider!='magic_hour')throw Exception('Existing video editing के लिए Magic Hour model चुनें।');body['video_url']=mediaUrl;}
    final reserve=isEdit?await _call({'task':'magic_hour','action':'reserve_edit_credit','video_kind':'edit_video','model':modelId,'duration':duration,'resolution':resolution}):await Supabase.instance.client.rpc('reserve_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');if(mounted)setState(()=>stage='${reserveData['coins_reserved']} Video Coins reserve हुए · अंतिम कीमत ₹${reserveData['charge_inr']}…');
    final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
@@ -133,7 +133,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('AI Creative Studio')),body:ListView(padding:const EdgeInsets.all(16),children:[
   const Text('Create with AI',style:TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
-  const SizedBox(height:6),const Text('Image बनाएं, photo को reel में बदलें या अपने video को AI से edit करें।'),
+  const SizedBox(height:6),const Text('AI image बनाएं, text से reel बनाएं या photo से reel बनाएं।'),
   const SizedBox(height:16),
   Wrap(spacing:8,runSpacing:8,children:[
    ChoiceChip(avatar:const Icon(Icons.image_outlined,size:18),label:const Text('Generate Image · Text to Image'),selected:task=='image',onSelected:busy?null:(_)=>_setTask('image')),
@@ -155,7 +155,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   ],
   if(task!='image')...[
    const SizedBox(height:14),const Text('AI Model',style:TextStyle(fontWeight:FontWeight.w700)),
-   DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.where((m)=>task=='edit_video'?['ltx-2.5','wan-3.0','kling-4.0'].contains(m.id):m.id!='kling-4.0').map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null){setState(() { modelId=v; duration=_models.firstWhere((m)=>m.id==v).durations.contains(duration)?duration:_models.firstWhere((m)=>m.id==v).durations.first; resolution=_models.firstWhere((m)=>m.id==v).resolutions.first; });_refreshQuote();}}),
+   DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.where((m)=>m.id!='kling-4.0').map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null){setState(() { modelId=v; duration=_models.firstWhere((m)=>m.id==v).durations.contains(duration)?duration:_models.firstWhere((m)=>m.id==v).durations.first; resolution=_models.firstWhere((m)=>m.id==v).resolutions.first; });_refreshQuote();}}),
    const SizedBox(height:10),
    Row(children:[
     const Text('Video duration',style:TextStyle(fontWeight:FontWeight.w600)),
@@ -164,7 +164,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
      enabled:!busy,
      tooltip:'Choose video duration',
      onSelected:(d){setState(()=>duration=d);_refreshQuote();},
-     itemBuilder:(context)=>(task=='edit_video'&&modelId=='wan-3.0'?List<int>.generate(14,(i)=>i+2):task=='edit_video'&&modelId=='kling-4.0'?List<int>.generate(28,(i)=>i+3):task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'?List<int>.generate(30,(i)=>i+1):model.durations).map((d)=>PopupMenuItem<int>(value:d,child:Text('$d seconds'))).toList(),
+     itemBuilder:(context)=>model.durations.map((d)=>PopupMenuItem<int>(value:d,child:Text('$d seconds'))).toList(),
      child:Container(
       padding:const EdgeInsets.symmetric(horizontal:14,vertical:9),
       decoration:BoxDecoration(color:const Color(0xFF172638),borderRadius:BorderRadius.circular(12),border:Border.all(color:const Color(0xFF55DCCB).withOpacity(.45))),
@@ -173,7 +173,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
     ),
    ]),
    const SizedBox(height:12),const Text('Resolution',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
-   SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v){setState(() { resolution=v.first; if(task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'&&duration>30)duration=30; });_refreshQuote();}),
+   SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v){setState(() { resolution=v.first;  });_refreshQuote();}),
    if(audioAvailable) CheckboxListTile(
     contentPadding:EdgeInsets.zero, dense:true, controlAffinity:ListTileControlAffinity.leading,
     value:includeAudio, onChanged:busy?null:(v){setState(()=>includeAudio=v??false);_refreshQuote();},
@@ -186,10 +186,10 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    Card(child:Padding(padding:const EdgeInsets.all(12),child:quoteLoading?const Text('अंतिम कीमत निकाली जा रही है…'):videoQuote!=null?Text('अंतिम कीमत: ₹${(videoQuote!['charge_inr'] as num).toStringAsFixed(2)} · ${videoQuote!['coins_required']} Video Coins',style:const TextStyle(fontWeight:FontWeight.w600)):Text(quoteError??'Video pricing unavailable. Generation is blocked until pricing loads.',style:const TextStyle(color:Colors.orangeAccent)))),
   ],
   const SizedBox(height:14),
-  Row(crossAxisAlignment:CrossAxisAlignment.end,children:[Expanded(child:TextField(controller:prompt,minLines:3,maxLines:6,maxLength:2000,decoration:InputDecoration(labelText:task=='image'?(photo==null?'Describe the image':'Photo में क्या बदलना है?'):task=='photo'?'Photo में कैसी movement चाहिए?':task=='edit_video'?'Video में क्या बदलना है?':'Describe your reel'))),VoicePromptButton(enabled:!busy,onRecognized:(w){prompt.value=TextEditingValue(text:w,selection:TextSelection.collapsed(offset:w.length));})]),
+  Row(crossAxisAlignment:CrossAxisAlignment.end,children:[Expanded(child:TextField(controller:prompt,minLines:3,maxLines:6,maxLength:2000,decoration:InputDecoration(labelText:task=='image'?(photo==null?'Describe the image':'Photo में क्या बदलना है?'):task=='photo'?'Photo में कैसी movement चाहिए?':'Describe your reel'))),VoicePromptButton(enabled:!busy,onRecognized:(w){prompt.value=TextEditingValue(text:w,selection:TextSelection.collapsed(offset:w.length));})]),
   const SizedBox(height:10),
   if(config.isNotEmpty)Text('Cloudflare: '+(config['cloudflare']==true?'Ready':'Secret required')+' · Magic Hour: '+(config['magic_hour']==true?'Ready':'Secret required')+' · fal.ai: '+(config['fal']==true?'Ready':'Secret required'),style:const TextStyle(fontSize:11,color:Colors.white54)),
-  FilledButton.icon(onPressed:busy||(task!='image'&&(quoteLoading||videoQuote==null))?null:_generate,icon:const Icon(Icons.auto_awesome),label:Text(busy?'Generating…':task=='image'?(photo==null?'Generate Image':'Edit Photo'):task=='photo'?'Generate Photo Reel':task=='edit_video'?'Edit Video with AI':'Generate Reel')),
+  FilledButton.icon(onPressed:busy||(task!='image'&&(quoteLoading||videoQuote==null))?null:_generate,icon:const Icon(Icons.auto_awesome),label:Text(busy?'Generating…':task=='image'?(photo==null?'Generate Image':'Edit Photo'):task=='photo'?'Generate Photo Reel':'Generate Reel')),
   if(busy)...[const SizedBox(height:12),const LinearProgressIndicator(),if(stage!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(stage!))],
   if(error!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.redAccent))),
   if(imageBytes!=null)...[const SizedBox(height:18),ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.memory(imageBytes!,fit:BoxFit.contain)),FilledButton.icon(onPressed:saving?null:_save,icon:const Icon(Icons.download),label:Text(saving?'Saving…':'Download image'))],

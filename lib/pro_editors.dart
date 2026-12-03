@@ -14,7 +14,6 @@ import 'local_downloads.dart';
 import 'local_video_engine.dart';
 import 'local_background_remover.dart';
 import 'pixelmagic_ai_studio.dart';
-import 'design_studio.dart';
 import 'video_export_options.dart';
 
 const _gold = Color(0xFFFFD479);
@@ -263,7 +262,6 @@ class _ProPhotoEditorScreenState extends State<ProPhotoEditorScreen> {
         ]),
         FilledButton.icon(onPressed:saving?null:save,icon:const Icon(Icons.high_quality),label:Text(saving?'Exporting…':'Export PNG')),
        OutlinedButton.icon(onPressed:saving?null:exportSocialSize,icon:const Icon(Icons.aspect_ratio),label:const Text('Download in Facebook / Instagram / WhatsApp / YouTube size')),
-       OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const LogoWallpaperStudio())),icon:const Icon(Icons.wallpaper),label:const Text('Open Wallpaper & Banner Templates Studio')),
         OutlinedButton.icon(onPressed:choose,icon:const Icon(Icons.photo_library),label:const Text('Change photo')),
       ],
       const SizedBox(height:18),
@@ -296,6 +294,7 @@ class _ProVideoEditorScreenState extends State<ProVideoEditorScreen> {
   String filter='Original';
   VideoExportSettings? videoExportSettings;
   bool hasSavedProject=false;
+  String activeTool='Clip';
   @override
   void initState(){super.initState();_checkSavedProject();}
   Future<void> _checkSavedProject() async {
@@ -402,82 +401,186 @@ class _ProVideoEditorScreenState extends State<ProVideoEditorScreen> {
   @override
   void dispose(){controller?.dispose();super.dispose();}
   @override
-  Widget build(BuildContext context){
-    final c=controller; final duration=c?.value.duration??Duration.zero; final max=duration.inMilliseconds/1000;
-    return Scaffold(appBar:AppBar(title:const Text('Video Editor')),body:ListView(padding:const EdgeInsets.all(16),children:[
-      FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PixelMagicAiStudio())),icon:const Icon(Icons.auto_awesome),label:const Text('Open AI Image & Video Generator')),
-      if(c==null) ...[
-        InkWell(onTap:busy?null:choose,child:Container(height:220,decoration:BoxDecoration(color:_panel,borderRadius:BorderRadius.circular(18),border:Border.all(color:_gold)),child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.video_library,size:54,color:_gold),SizedBox(height:10),Text('Choose a video for PRO editing')]))),
-        if(hasSavedProject) OutlinedButton.icon(onPressed:busy?null:_resumeProject,icon:const Icon(Icons.restore),label:const Text('Resume saved project')),
-      ] else ...[
-        ClipRRect(borderRadius:BorderRadius.circular(14),child:AspectRatio(aspectRatio:c.value.aspectRatio,child:VideoPlayer(c))),
-        Row(children:[IconButton.filled(onPressed:busy?null:()=>setState(()=>c.value.isPlaying?c.pause():c.play()),icon:Icon(c.value.isPlaying?Icons.pause:Icons.play_arrow)),Expanded(child:VideoProgressIndicator(c,allowScrubbing:!busy,padding:const EdgeInsets.all(12))),Text(time(c.value.position)+' / '+time(duration),style:const TextStyle(fontSize:10))]),
-        OutlinedButton.icon(onPressed:busy?null:choose,icon:const Icon(Icons.video_file),label:const Text('Choose another video')),
-        if(videoExportSettings!=null) ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.aspect_ratio,color:_gold),
-          title: Text('Export: ${videoExportSettings!.label}'),
-          subtitle: Text('${videoExportSettings!.width} × ${videoExportSettings!.height} px · ${videoExportSettings!.fitMode.toUpperCase()}'),
-          trailing: TextButton(onPressed:busy?null:choose,child:const Text('Change')),
+  Widget build(BuildContext context) {
+    final c = controller;
+    final duration = c?.value.duration ?? Duration.zero;
+    final maxSeconds = duration.inMilliseconds / 1000;
+    const names = ['Clip', 'Speed', 'Color', 'Crop', 'Audio', 'Effects', 'Export'];
+    const icons = [Icons.content_cut, Icons.speed, Icons.color_lens, Icons.crop, Icons.music_note, Icons.auto_awesome, Icons.high_quality];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Video Editor'), actions: [
+        if (c != null) IconButton(onPressed: busy ? null : _saveProject, icon: const Icon(Icons.save_outlined)),
+      ]),
+      body: SafeArea(child: Column(children: [
+        Expanded(flex: 5, child: Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white12)),
+          clipBehavior: Clip.antiAlias,
+          child: c == null
+            ? InkWell(onTap: busy ? null : choose, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.video_library_rounded, size: 58, color: _gold),
+                const SizedBox(height: 12),
+                Text(busy ? 'Preparing video…' : 'Choose a video to start editing'),
+                const Text('Your video preview appears here', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                if (hasSavedProject) TextButton.icon(onPressed: busy ? null : _resumeProject, icon: const Icon(Icons.restore), label: const Text('Resume project')),
+              ]))
+            : Stack(alignment: Alignment.center, children: [
+                Positioned.fill(child: FittedBox(fit: BoxFit.contain, child: SizedBox(
+                  width: c.value.size.width > 0 ? c.value.size.width : 16,
+                  height: c.value.size.height > 0 ? c.value.size.height : 9,
+                  child: VideoPlayer(c),
+                ))),
+                Positioned(bottom: 10, child: IconButton.filled(
+                  onPressed: busy ? null : () => setState(() { c.value.isPlaying ? c.pause() : c.play(); }),
+                  icon: Icon(c.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                )),
+              ]),
+        )),
+        if (c != null) ...[
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
+            Text(time(c.value.position), style: const TextStyle(color: _gold, fontSize: 11)),
+            const Spacer(),
+            Text(time(duration), style: const TextStyle(color: Colors.white60, fontSize: 11)),
+            IconButton(visualDensity: VisualDensity.compact, onPressed: busy ? null : choose, icon: const Icon(Icons.video_file_outlined)),
+          ])),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: VideoProgressIndicator(
+            c, allowScrubbing: !busy, padding: const EdgeInsets.only(bottom: 8),
+            colors: const VideoProgressColors(playedColor: _gold, bufferedColor: Colors.white24, backgroundColor: Colors.white10),
+          )),
+        ],
+        if (busy) const LinearProgressIndicator(minHeight: 3),
+        if (status != null || error != null) Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+          child: Text(error ?? status!, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: error != null ? Colors.redAccent : _gold)),
         ),
-        OutlinedButton.icon(onPressed:busy?null:_saveProject,icon:const Icon(Icons.save),label:const Text('Save editing project')),
-        if(hasSavedProject) TextButton.icon(onPressed:busy?null:_resumeProject,icon:const Icon(Icons.restore),label:const Text('Resume last saved project')),
-        const Text('01 · Timeline & Clip Editing',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        if(max>1)RangeSlider(min:0,max:max,values:RangeValues(start.clamp(0,max),end.clamp(0,max)),onChanged:busy?null:(v)=>setState(() { start=v.start; end=v.end; })),
-        FilledButton.tonalIcon(onPressed:busy||end<=start?null:()=>run((v)=>LocalVideoEngine.trim(input:v,start:Duration(milliseconds:(start*1000).round()),end:Duration(milliseconds:(end*1000).round())),'Trimmed video exported.'),icon:const Icon(Icons.content_cut),label:const Text('Trim and export')),
-        const SizedBox(height:12),const Text('02 · Speed & Motion',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        _slider('Speed',speed,.5,2,'×',(v)=>speed=v),
-        FilledButton.tonalIcon(onPressed:busy||speed==1?null:()=>run((v)=>LocalVideoEngine.setSpeed(input:v,speed:speed),'Speed updated.'),icon:const Icon(Icons.speed),label:const Text('Apply speed')),
-        _slider('Volume',volume,0,2,'',(v)=>volume=v),
-        FilledButton.tonalIcon(onPressed:busy||volume==1?null:()=>run((v)=>LocalVideoEngine.setVolume(input:v,volume:volume),'Volume updated.'),icon:const Icon(Icons.volume_up),label:const Text('Apply volume')),
-        const SizedBox(height:12),const Text('03 · Professional Color Grading',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        _slider('Brightness',gradeBrightness,-.5,.5,'',(v)=>gradeBrightness=v),
-        _slider('Contrast',gradeContrast,.5,1.8,'×',(v)=>gradeContrast=v),
-        _slider('Saturation',gradeSaturation,0,2,'×',(v)=>gradeSaturation=v),
-        FilledButton.tonalIcon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.adjustColor(input:v,brightness:gradeBrightness,contrast:gradeContrast,saturation:gradeSaturation),'Manual color grade applied.'),icon:const Icon(Icons.tune),label:const Text('Apply manual color grade')),
-        const SizedBox(height:12),const Text('Crop & Framing',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        _slider('Center crop',cropFraction,.5,1,'',(v)=>cropFraction=v),
-        FilledButton.tonalIcon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.crop(input:v,fraction:cropFraction),'Video crop applied.'),icon:const Icon(Icons.crop),label:const Text('Apply crop')),
-        Wrap(spacing:7,runSpacing:7,children:['Original','Cinematic','Vintage','Retro','B&W','HDR','Vivid','Warm','Cool','Film','Moody','Portrait'].map((p)=>ChoiceChip(label:Text(p),selected:filter==p,onSelected:busy||p=='Original'?null:(_)=>setState(()=>filter=p))).toList()),
-        FilledButton.tonalIcon(onPressed:busy||filter=='Original'?null:()=>run((v)=>LocalVideoEngine.applyFilter(input:v,filter:filter),filter+' look applied.'),icon:const Icon(Icons.color_lens),label:const Text('Apply selected look')),
-        Wrap(spacing:8,runSpacing:8,children:[
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.sharpen(input:v),'Sharpen applied.'),icon:const Icon(Icons.hdr_strong),label:const Text('Sharpen')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.vignette(input:v),'Vignette applied.'),icon:const Icon(Icons.lens_blur),label:const Text('Vignette')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.denoise(input:v),'Video noise reduction applied.'),icon:const Icon(Icons.auto_fix_high),label:const Text('Denoise')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.sepia(input:v),'Sepia look applied.'),icon:const Icon(Icons.filter_vintage),label:const Text('Sepia')),
-        ]),
-        const SizedBox(height:12),const Text('04 · Audio Studio',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        Wrap(spacing:8,children:[
-          OutlinedButton.icon(onPressed:busy?null:()=>music(),icon:const Icon(Icons.music_note),label:const Text('Replace music')),
-          OutlinedButton.icon(onPressed:busy?null:()=>music(mix:true),icon:const Icon(Icons.graphic_eq),label:const Text('Mix music + original')),
-          OutlinedButton.icon(onPressed:busy?null:title,icon:const Icon(Icons.text_fields),label:const Text('Add title')),
-          OutlinedButton.icon(onPressed:busy?null:merge,icon:const Icon(Icons.call_merge),label:const Text('Merge clip')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.fadeAudio(input:v,durationSeconds:duration.inMilliseconds/1000),'Audio fade in/out applied.'),icon:const Icon(Icons.graphic_eq),label:const Text('Audio fade')),
-        ]),
-        const SizedBox(height:12),const Text('05 · Background, Effects & Motion',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        Wrap(spacing:8,children:[
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.reverse(input:v),'Video reversed.'),icon:const Icon(Icons.swap_horiz),label:const Text('Reverse')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.fade(input:v,durationSeconds:duration.inMilliseconds/1000),'Fade in/out applied.'),icon:const Icon(Icons.gradient),label:const Text('Fade transition')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.rotate(input:v),'Rotated 90 degrees.'),icon:const Icon(Icons.rotate_right),label:const Text('Rotate 90°')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.flip(input:v),'Video flipped horizontally.'),icon:const Icon(Icons.flip),label:const Text('Flip')),
-          OutlinedButton.icon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.mute(input:v),'Audio removed.'),icon:const Icon(Icons.volume_off),label:const Text('Mute')),
-        ]),
-        OutlinedButton.icon(onPressed:busy?null:chooseBackground,icon:const Icon(Icons.wallpaper),label:Text(backgroundPath==null?'Choose photo/video background':'Background selected')),
-        FilledButton.tonalIcon(onPressed:busy||backgroundPath==null?null:()=>run((v)=>LocalVideoEngine.chromaKeyBackground(input:v,background:backgroundPath!),'Green-screen background replaced. Use a solid green source.'),icon:const Icon(Icons.layers),label:const Text('Replace green background')),
-        const SizedBox(height:12),const Text('06 · Export Quality',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
-        DropdownButton<int>(value:exportHeight,isExpanded:true,items:const [720,1080,1440,2160].map((h)=>DropdownMenuItem(value:h,child:Text(h==2160?'4K UHD':h==1440?'2K QHD':h==1080?'1080p Full HD':'720p HD'))).toList(),onChanged:busy?null:(v)=>setState(()=>exportHeight=v??1080)),
-        DropdownButton<int>(value:exportFps,isExpanded:true,items:const [24,25,30,50,60].map((v)=>DropdownMenuItem(value:v,child:Text('$v FPS'))).toList(),onChanged:busy?null:(v)=>setState(()=>exportFps=v??30)),
-        DropdownButton<int>(value:exportBitrate,isExpanded:true,items:const [2,4,8,12,20].map((v)=>DropdownMenuItem(value:v,child:Text('$v Mbps · bitrate'))).toList(),onChanged:busy?null:(v)=>setState(()=>exportBitrate=v??8)),
-        FilledButton.tonalIcon(onPressed:busy?null:()=>run((v)=>LocalVideoEngine.exportAdvanced(input:v,height:exportHeight,fps:exportFps,bitrateMbps:exportBitrate),'Exported at selected resolution, FPS and bitrate.'),icon:const Icon(Icons.high_quality),label:const Text('Export with quality settings')),
-      ],
-      if(busy)const Padding(padding:EdgeInsets.all(14),child:Center(child:CircularProgressIndicator())),
-      if(status!=null)Text(status!,style:const TextStyle(color:_gold)),
-      if(error!=null)Text(error!,style:const TextStyle(color:Colors.redAccent)),
-      const SizedBox(height:14),
-      _planned(Icons.person_search,'AI Video Background Removal','AI segmentation for normal backgrounds still needs a dedicated video model/API.'),
-      _planned(Icons.timeline,'Multi-track timeline, keyframes & motion tracking','Needs a dedicated non-linear editing project engine; not active yet.'),
-      _planned(Icons.high_quality,'2K / 4K export, speed ramp & advanced transitions','Not active yet; device performance and codec support must be tested.'),
-    ]),floatingActionButton:c==null?FloatingActionButton.extended(onPressed:choose,icon:const Icon(Icons.video_library),label:const Text('Choose video')):null);
+        if (c != null) ...[
+          Container(
+            height: 40, margin: const EdgeInsets.fromLTRB(12, 2, 12, 5), padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(9)),
+            child: Row(children: [
+              const Icon(Icons.movie_filter, color: _gold, size: 16), const SizedBox(width: 8),
+              Expanded(child: Row(children: List.generate(8, (i) => Expanded(child: Container(
+                height: 25, margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(color: i.isEven ? const Color(0xFF42636D) : const Color(0xFF354B61), borderRadius: BorderRadius.circular(3)),
+                child: const Icon(Icons.image, size: 11, color: Colors.white38),
+              ))))),
+              const SizedBox(width: 8), Text('${duration.inSeconds}s', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            ]),
+          ),
+          SizedBox(height: 58, child: ListView.separated(
+            scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            itemCount: names.length, separatorBuilder: (_, __) => const SizedBox(width: 7),
+            itemBuilder: (context, i) {
+              final selected = activeTool == names[i];
+              return InkWell(
+                borderRadius: BorderRadius.circular(11),
+                onTap: busy ? null : () => setState(() => activeTool = names[i]),
+                child: AnimatedContainer(duration: const Duration(milliseconds: 150), width: 69,
+                  decoration: BoxDecoration(color: selected ? const Color(0xFF254D50) : _panel,
+                    borderRadius: BorderRadius.circular(11), border: Border.all(color: selected ? _gold : Colors.white12)),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(icons[i], size: 18, color: selected ? _gold : Colors.white70),
+                    Text(names[i], style: const TextStyle(fontSize: 10)),
+                  ]),
+                ),
+              );
+            },
+          )),
+          Container(
+            height: 220, margin: const EdgeInsets.fromLTRB(10, 0, 10, 8), padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(activeTool, style: const TextStyle(color: _gold, fontWeight: FontWeight.bold)),
+              const Divider(height: 12, color: Colors.white12),
+              Expanded(child: SingleChildScrollView(child: _toolPanel(activeTool, maxSeconds, duration))),
+            ]),
+          ),
+        ] else Padding(padding: const EdgeInsets.all(14), child: SizedBox(width: double.infinity,
+          child: FilledButton.icon(onPressed: busy ? null : choose, icon: const Icon(Icons.video_library), label: const Text('Select video')))),
+      ])),
+    );
+  }
+
+  Widget _toolPanel(String tool, double maxSeconds, Duration duration) {
+    switch (tool) {
+      case 'Clip':
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Choose the section to keep', style: TextStyle(color: Colors.white60, fontSize: 11)),
+          if (maxSeconds > 0) RangeSlider(min: 0, max: maxSeconds,
+            values: RangeValues(start.clamp(0, maxSeconds), end.clamp(0, maxSeconds)),
+            onChanged: busy ? null : (v) => setState(() { start = v.start; end = v.end; })),
+          Row(children: [
+            Expanded(child: Text('In: ${time(Duration(milliseconds: (start * 1000).round()))}', style: const TextStyle(fontSize: 10))),
+            Expanded(child: Text('Out: ${time(Duration(milliseconds: (end * 1000).round()))}', textAlign: TextAlign.end, style: const TextStyle(fontSize: 10))),
+          ]),
+          Wrap(spacing: 7, children: [
+            FilledButton.tonalIcon(onPressed: busy || end <= start ? null : () => run((v) => LocalVideoEngine.trim(input: v, start: Duration(milliseconds: (start * 1000).round()), end: Duration(milliseconds: (end * 1000).round())), 'Trimmed video exported.'), icon: const Icon(Icons.content_cut), label: const Text('Trim & save')),
+            OutlinedButton.icon(onPressed: busy ? null : merge, icon: const Icon(Icons.call_merge), label: const Text('Merge clip')),
+          ]),
+        ]);
+      case 'Speed':
+        return Column(children: [
+          _slider('Speed', speed, .5, 2, '×', (v) => speed = v),
+          _slider('Volume', volume, 0, 2, '×', (v) => volume = v),
+          Wrap(spacing: 7, children: [
+            FilledButton.tonalIcon(onPressed: busy || speed == 1 ? null : () => run((v) => LocalVideoEngine.setSpeed(input: v, speed: speed), 'Speed applied.'), icon: const Icon(Icons.speed), label: const Text('Apply speed')),
+            FilledButton.tonalIcon(onPressed: busy || volume == 1 ? null : () => run((v) => LocalVideoEngine.setVolume(input: v, volume: volume), 'Volume applied.'), icon: const Icon(Icons.volume_up), label: const Text('Apply volume')),
+          ]),
+        ]);
+      case 'Color':
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _slider('Brightness', gradeBrightness, -.5, .5, '', (v) => gradeBrightness = v),
+          _slider('Contrast', gradeContrast, .5, 1.8, '×', (v) => gradeContrast = v),
+          _slider('Saturation', gradeSaturation, 0, 2, '×', (v) => gradeSaturation = v),
+          Wrap(spacing: 5, children: ['Original','Cinematic','Vintage','Retro','B&W','HDR','Vivid','Warm','Cool','Film','Moody'].map((p) =>
+            ChoiceChip(label: Text(p, style: const TextStyle(fontSize: 10)), selected: filter == p, onSelected: busy ? null : (_) => setState(() => filter = p))).toList()),
+          FilledButton.tonalIcon(onPressed: busy ? null : () => run((v) => filter == 'Original'
+            ? LocalVideoEngine.adjustColor(input: v, brightness: gradeBrightness, contrast: gradeContrast, saturation: gradeSaturation)
+            : LocalVideoEngine.applyFilter(input: v, filter: filter), 'Color applied.'), icon: const Icon(Icons.color_lens), label: const Text('Apply color')),
+        ]);
+      case 'Crop':
+        return Column(children: [
+          _slider('Center crop', cropFraction, .5, 1, '', (v) => cropFraction = v),
+          Wrap(spacing: 8, children: [
+            FilledButton.tonalIcon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.crop(input: v, fraction: cropFraction), 'Crop applied.'), icon: const Icon(Icons.crop), label: const Text('Apply crop')),
+            OutlinedButton.icon(onPressed: busy ? null : selectVideoExportSettings, icon: const Icon(Icons.aspect_ratio), label: const Text('Aspect ratio')),
+          ]),
+        ]);
+      case 'Audio':
+        return Wrap(spacing: 7, runSpacing: 5, children: [
+          OutlinedButton.icon(onPressed: busy ? null : () => music(), icon: const Icon(Icons.music_note), label: const Text('Replace music')),
+          OutlinedButton.icon(onPressed: busy ? null : () => music(mix: true), icon: const Icon(Icons.graphic_eq), label: const Text('Mix music')),
+          OutlinedButton.icon(onPressed: busy ? null : title, icon: const Icon(Icons.text_fields), label: const Text('Add title')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.fadeAudio(input: v, durationSeconds: duration.inMilliseconds / 1000), 'Audio fade applied.'), icon: const Icon(Icons.graphic_eq), label: const Text('Audio fade')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.mute(input: v), 'Audio removed.'), icon: const Icon(Icons.volume_off), label: const Text('Mute')),
+        ]);
+      case 'Effects':
+        return Wrap(spacing: 7, runSpacing: 5, children: [
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.sharpen(input: v), 'Sharpen applied.'), icon: const Icon(Icons.hdr_strong), label: const Text('Sharpen')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.vignette(input: v), 'Vignette applied.'), icon: const Icon(Icons.lens_blur), label: const Text('Vignette')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.denoise(input: v), 'Denoise applied.'), icon: const Icon(Icons.auto_fix_high), label: const Text('Denoise')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.sepia(input: v), 'Sepia applied.'), icon: const Icon(Icons.filter_vintage), label: const Text('Sepia')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.reverse(input: v), 'Video reversed.'), icon: const Icon(Icons.swap_horiz), label: const Text('Reverse')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.fade(input: v, durationSeconds: duration.inMilliseconds / 1000), 'Fade applied.'), icon: const Icon(Icons.gradient), label: const Text('Fade')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.rotate(input: v), 'Video rotated.'), icon: const Icon(Icons.rotate_right), label: const Text('Rotate')),
+          OutlinedButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.flip(input: v), 'Video flipped.'), icon: const Icon(Icons.flip), label: const Text('Flip')),
+          OutlinedButton.icon(onPressed: busy ? null : chooseBackground, icon: const Icon(Icons.wallpaper), label: Text(backgroundPath == null ? 'Choose background' : 'Background selected')),
+          FilledButton.tonalIcon(onPressed: busy || backgroundPath == null ? null : () => run((v) => LocalVideoEngine.chromaKeyBackground(input: v, background: backgroundPath!), 'Green screen replaced.'), icon: const Icon(Icons.layers), label: const Text('Replace green screen')),
+        ]);
+      case 'Export':
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (videoExportSettings != null) Text('Format: ${videoExportSettings!.label} · ${videoExportSettings!.width} × ${videoExportSettings!.height}', style: const TextStyle(fontSize: 11, color: Colors.white60)),
+          OutlinedButton.icon(onPressed: busy ? null : selectVideoExportSettings, icon: const Icon(Icons.aspect_ratio), label: const Text('Social media size / ratio')),
+          DropdownButton<int>(value: exportHeight, isExpanded: true, items: const [720,1080,1440,2160].map((h) => DropdownMenuItem(value:h,child:Text(h == 2160 ? '4K UHD' : h == 1440 ? '2K QHD' : h == 1080 ? '1080p Full HD' : '720p HD'))).toList(), onChanged: busy ? null : (v) => setState(() => exportHeight = v ?? 1080)),
+          DropdownButton<int>(value: exportFps, isExpanded: true, items: const [24,25,30,50,60].map((v) => DropdownMenuItem(value:v,child:Text('$v FPS'))).toList(), onChanged: busy ? null : (v) => setState(() => exportFps = v ?? 30)),
+          DropdownButton<int>(value: exportBitrate, isExpanded: true, items: const [2,4,8,12,20].map((v) => DropdownMenuItem(value:v,child:Text('$v Mbps · bitrate'))).toList(), onChanged: busy ? null : (v) => setState(() => exportBitrate = v ?? 8)),
+          FilledButton.icon(onPressed: busy ? null : () => run((v) => LocalVideoEngine.exportAdvanced(input:v,height:exportHeight,fps:exportFps,bitrateMbps:exportBitrate), 'Video exported.'), icon: const Icon(Icons.save_alt), label: const Text('Export video')),
+        ]);
+      default:
+        return const SizedBox.shrink();
+    }
   }
   Widget _slider(String title,double value,double min,double max,String suffix,ValueChanged<double> change)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(title)),Text(value.toStringAsFixed(2)+suffix,style:const TextStyle(color:_gold))]),Slider(value:value,min:min,max:max,onChanged:busy?null:(v)=>setState(()=>change(v)))]);
 }

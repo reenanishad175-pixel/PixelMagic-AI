@@ -35,21 +35,6 @@ jobs:
           cache: true
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name pixelmagic_ai .
-      - name: Configure Google Mobile Ads test application ID
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-          meta = '        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713"/>\n'
-          if "com.google.android.gms.ads.APPLICATION_ID" not in s:
-              pos = s.find("<application")
-              end = s.find(">", pos)
-              if pos < 0 or end < 0:
-                  raise SystemExit("Android application tag not found")
-              s = s[:end+1] + "\n" + meta + s[end+1:]
-              p.write_text(s)
-          PY
       - name: Configure R8 rules for optional ML Kit scripts
         run: |
           mkdir -p android/app
@@ -167,7 +152,7 @@ jobs:
       - name: Analyze Dart source
         run: flutter analyze
       - name: Build one universal release APK
-        run: flutter build apk --release --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_zkNayqCx5XzGQLT_NL5Iyg_aGwgu5Bb --dart-define=ADMOB_REWARDED_AD_UNIT_ID=ca-app-pub-3940256099942544/5224354917
+        run: flutter build apk --release --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_zkNayqCx5XzGQLT_NL5Iyg_aGwgu5Bb
       - name: Show APK sizes
         run: ls -lh build/app/outputs/flutter-apk/app-release.apk
       - name: Upload APK artifact

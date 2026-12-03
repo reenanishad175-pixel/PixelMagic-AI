@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -653,8 +654,6 @@ class _KineMasterVideoEditorScreenState
   Widget _buildEditor() {
     final configs = _configs!;
     final controller = _videoController!;
-    final metadata = _metadata!;
-
     return Stack(
       children: [
         ProImageEditor.video(

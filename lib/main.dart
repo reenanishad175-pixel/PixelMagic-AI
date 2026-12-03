@@ -11,8 +11,6 @@ import 'local_background_remover.dart';
 import 'pixelmagic_ai_studio.dart';
 import 'gemini_chat_screen.dart';
 import 'media_tools.dart';
-import 'design_studio.dart';
-import 'pdf_editor.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const supabaseUrl = 'https://lmpvwgzpyprsqxcxecss.supabase.co';
@@ -620,83 +618,67 @@ class _HomeScreenState extends State<HomeScreen> {
     padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
     children: [
       const CreativeHeroBanner(),
-      const SizedBox(height: 22),
+      const SizedBox(height: 20),
       const CreditsPanel(),
-      const SizedBox(height: 24),
-      const Text('Creative tools', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 12),
-      _utilityBar(context, 'PixelMagic AI Chat Assistant', 'Chat with PixelMagic AI in Hindi or English', Icons.chat_bubble_outline,
-        () => const GeminiChatScreen()),
-      const SizedBox(height: 8),
-      _utilityBar(context, 'AI Creative Studio', 'Cloudflare image generation, AI reels, photo animation and video editing', Icons.auto_awesome,
-        () => const PixelMagicAiStudio()),
-      const SizedBox(height: 8),
-      _utilityBar(context, 'Background Remover', 'Remove photo background', Icons.layers_clear,
-        () => const BackgroundRemoverScreen()),
-      const SizedBox(height: 8),
-      _utilityBar(context, 'Photo & Video Compressor', 'Reduce MB size of photos and videos', Icons.compress,
-        () => const MediaCompressorScreen()),
-      const SizedBox(height: 18),
-      const Text('More creative tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFFFD479))),
-      const SizedBox(height: 8),
-      _toolUtilityBar(context, 'Photo Editor', 'Advanced photo editing studio', Icons.tune,
-        () => const ProPhotoEditorScreen()),
-      const SizedBox(height: 8),
-      _toolUtilityBar(context, 'Video Editor', 'Professional video production tools', Icons.movie,
-        () => const ProVideoEditorScreen()),
-      const SizedBox(height: 8),
-      _toolUtilityBar(context, 'PDF Editor & Photo to PDF', 'Create PDFs, add / replace text, images and manage pages', Icons.picture_as_pdf,
-        () => const ProPdfEditorScreen()),
-      const SizedBox(height: 8),
-      _toolUtilityBar(context, 'Logo & YouTube Design Studio', 'Logos, thumbnails, channel profile and banners', Icons.design_services,
-        () => const LogoWallpaperStudio()),
-      const SizedBox(height: 8),
-      _toolUtilityBar(context, 'Wallpaper & Banner Templates', 'Festivals, scenery, famous places and campaign designs', Icons.wallpaper,
-        () => const LogoWallpaperStudio()),
+      const SizedBox(height: 22),
+      const Text('Your creative tools', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 14),
+      GridView.count(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.08,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          _featureTile(context, 'AI Chat Assistant', 'Ask PixelMagic AI', Icons.chat_bubble_rounded, const Color(0xFF8B7CFF), () => const GeminiChatScreen()),
+          _featureTile(context, 'AI Creative Studio', 'Create images & videos', Icons.auto_awesome_rounded, const Color(0xFF55DCCB), () => const PixelMagicAiStudio()),
+          _featureTile(context, 'Background Remover', 'Remove photo background', Icons.layers_clear_rounded, const Color(0xFFFFB86B), () => const BackgroundRemoverScreen()),
+          _featureTile(context, 'Photo & Video Compressor', 'Reduce media size', Icons.compress_rounded, const Color(0xFF60A5FA), () => const MediaCompressorScreen()),
+          _featureTile(context, 'Photo Editor', 'Edit and enhance photos', Icons.tune_rounded, const Color(0xFFF472B6), () => const ProPhotoEditorScreen()),
+          _featureTile(context, 'Video Editor', 'Edit your videos', Icons.movie_creation_rounded, const Color(0xFF4ADE80), () => const ProVideoEditorScreen()),
+        ],
+      ),
     ],
   );
 
-
-  Widget _utilityBar(BuildContext context, String title, String subtitle, IconData icon, Widget Function() page) =>
+  Widget _featureTile(BuildContext context, String title, String subtitle, IconData icon, Color accent, Widget Function() page) =>
     Material(
-      color: const Color(0xFF111F2B),
-      borderRadius: BorderRadius.circular(13),
+      color: const Color(0xFF151B2B),
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(13),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page())),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(children: [
-            Icon(icon, color: const Color(0xFF55DCCB), size: 23),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-              Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 10)),
-            ])),
-            const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-          ]),
-        ),
-      ),
-    );
-
-  Widget _toolUtilityBar(BuildContext context, String title, String subtitle, IconData icon, Widget Function() page) =>
-    Material(
-      color: const Color(0xFF171A2A),
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(13),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page())), 
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(children: [
-            Icon(icon, color: const Color(0xFF55DCCB), size: 23),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)), 
-              Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 10)),
-            ])),
-            const Icon(Icons.chevron_right, color: Colors.white54, size: 20),
-          ]),
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: accent.withOpacity(.28)),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [accent.withOpacity(.15), const Color(0xFF151B2B)],
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                width: 48, height: 48,
+                decoration: BoxDecoration(color: accent.withOpacity(.18), borderRadius: BorderRadius.circular(15)),
+                child: Icon(icon, color: accent, size: 27),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, height: 1.2)),
+                const SizedBox(height: 5),
+                Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.white60, height: 1.25)),
+              ]),
+              Align(alignment: Alignment.centerRight, child: Icon(Icons.arrow_forward_rounded, color: accent, size: 18)),
+            ],
+          ),
         ),
       ),
     );

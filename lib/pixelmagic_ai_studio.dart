@@ -144,8 +144,22 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(task!='image')...[
    const SizedBox(height:14),const Text('AI Model',style:TextStyle(fontWeight:FontWeight.w700)),
    DropdownButtonFormField<String>(value:modelId,decoration:const InputDecoration(border:OutlineInputBorder(),contentPadding:EdgeInsets.symmetric(horizontal:12,vertical:10)),items:_models.where((m)=>task=='edit_video'?['ltx-2.5','wan-3.0','kling-4.0'].contains(m.id):m.id!='kling-4.0').map((m)=>DropdownMenuItem(value:m.id,child:Text(m.label,overflow:TextOverflow.ellipsis))).toList(),onChanged:busy?null:(v){if(v!=null){setState(() { modelId=v; duration=_models.firstWhere((m)=>m.id==v).durations.contains(duration)?duration:_models.firstWhere((m)=>m.id==v).durations.first; resolution=_models.firstWhere((m)=>m.id==v).resolutions.first; });_refreshQuote();}}),
-   const SizedBox(height:12),const Text('Supported duration',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
-   Wrap(spacing:6,runSpacing:6,children:(task=='edit_video'&&modelId=='wan-3.0'?List<int>.generate(14,(i)=>i+2):task=='edit_video'&&modelId=='kling-4.0'?List<int>.generate(28,(i)=>i+3):task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'?List<int>.generate(30,(i)=>i+1):model.durations).map((d)=>ChoiceChip(label:Text(d.toString()+'s'),selected:duration==d,onSelected:busy?null:(_){setState(()=>duration=d);_refreshQuote();})).toList()),
+   const SizedBox(height:10),
+   Row(children:[
+    const Text('Video duration',style:TextStyle(fontWeight:FontWeight.w600)),
+    const Spacer(),
+    PopupMenuButton<int>(
+     enabled:!busy,
+     tooltip:'Choose video duration',
+     onSelected:(d){setState(()=>duration=d);_refreshQuote();},
+     itemBuilder:(context)=>(task=='edit_video'&&modelId=='wan-3.0'?List<int>.generate(14,(i)=>i+2):task=='edit_video'&&modelId=='kling-4.0'?List<int>.generate(28,(i)=>i+3):task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'?List<int>.generate(30,(i)=>i+1):model.durations).map((d)=>PopupMenuItem<int>(value:d,child:Text('$d seconds'))).toList(),
+     child:Container(
+      padding:const EdgeInsets.symmetric(horizontal:14,vertical:9),
+      decoration:BoxDecoration(color:const Color(0xFF172638),borderRadius:BorderRadius.circular(12),border:Border.all(color:const Color(0xFF55DCCB).withOpacity(.45))),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[Text('$duration sec',style:const TextStyle(fontWeight:FontWeight.w700,color:Color(0xFF55DCCB))),const SizedBox(width:6),const Icon(Icons.keyboard_arrow_down,size:19)]),
+     ),
+    ),
+   ]),
    const SizedBox(height:12),const Text('Resolution',style:TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:6),
    SegmentedButton<String>(segments:model.resolutions.map((r)=>ButtonSegment(value:r,label:Text(r))).toList(),selected:{resolution},onSelectionChanged:busy?null:(v){setState(() { resolution=v.first; if(task=='edit_video'&&modelId=='ltx-2.5'&&resolution=='1080p'&&duration>30)duration=30; });_refreshQuote();}),
   ],

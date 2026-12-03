@@ -22,30 +22,13 @@ const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  String? startupError;
-  if (supabaseKey.isNotEmpty) {
-    try {
-      await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
-    } catch (e) {
-      startupError = 'Supabase initialization failed: $e';
-    }
-  }
-
-  // Ads are optional; an ad SDK initialization failure must never prevent
-  // the main application from starting.
-  try {
-    await MobileAds.instance.initialize();
-  } catch (_) {
-    // Continue without ads. The app's core features remain available.
-  }
-
-  runApp(PixelMagicApp(startupError: startupError));
+  // Render Flutter's first frame immediately. Network/backend and optional
+  // SDK initialization must never hold the Android launch screen open.
+  runApp(const PixelMagicApp());
 }
 
 class PixelMagicApp extends StatelessWidget {
-  final String? startupError;
-  const PixelMagicApp({super.key, this.startupError});
+  const PixelMagicApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -62,11 +45,67 @@ class PixelMagicApp extends StatelessWidget {
         border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
       ),
     ),
-    home: startupError != null
-            ? StartupErrorScreen(message: startupError!)
-            : supabaseKey.isEmpty
-                ? const SetupScreen()
-                : const AuthGate(),
+    home: const StartupGate(),
+  );
+}
+
+class StartupGate extends StatefulWidget {
+  const StartupGate({super.key});
+
+  @override
+  State<StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<StartupGate> {
+  late final Future<String?> _startup;
+
+  @override
+  void initState() {
+    super.initState();
+    _startup = _initializeBackend();
+  }
+
+  Future<String?> _initializeBackend() async {
+    if (supabaseKey.isEmpty) return null;
+    try {
+      await Supabase.initialize(
+        url: supabaseUrl,
+        publishableKey: supabaseKey,
+      ).timeout(const Duration(seconds: 15));
+      // Ads are deliberately excluded from startup while diagnosing the
+      // Android launch freeze. They can be initialized when an ad is needed.
+      return null;
+    } catch (e) {
+      return 'Supabase initialization failed or timed out: $e';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: _startup,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PixelMagicLogo(size: 76),
+                SizedBox(height: 18),
+                Text('PixelMagic AI', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+                SizedBox(height: 18),
+                CircularProgressIndicator(),
+                SizedBox(height: 12),
+                Text('Starting securely…'),
+              ],
+            ),
+          ),
+        );
+      }
+      final error = snapshot.data;
+      if (error != null) return StartupErrorScreen(message: error);
+      return supabaseKey.isEmpty ? const SetupScreen() : const AuthGate();
+    },
   );
 }
 

@@ -2,7 +2,6 @@
 
 import 'dart:io';
 import 'dart:math';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -803,8 +802,6 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 14),
         const CreditsPanel(),
         const SizedBox(height: 14),
-        const AdCoinsPanel(),
-        const SizedBox(height: 14),
         Card(
           color: const Color(0xFF111F2B),
           child: ListTile(
@@ -1050,171 +1047,6 @@ class _PasswordChangeDialogState extends State<PasswordChangeDialog> {
       TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
       FilledButton(onPressed: busy ? null : save, child: Text(busy ? 'Saving…' : 'Update')),
     ],
-  );
-}
-
-class AdCoinsPanel extends StatefulWidget {
-  const AdCoinsPanel({super.key});
-  @override
-  State<AdCoinsPanel> createState() => _AdCoinsPanelState();
-}
-class _AdCoinsPanelState extends State<AdCoinsPanel> {
-  static const String _testRewardedAdUnit = String.fromEnvironment(
-    'ADMOB_REWARDED_AD_UNIT_ID',
-    defaultValue: 'ca-app-pub-3940256099942544/5224354917',
-  );
-  RewardedAd? _ad;
-  bool _loading = false, _showing = false, _converting = false;
-  int _adCoins = 0, _videoCoins = 0;
-  String? _error;
-
-  @override
-  void initState() { super.initState(); _refresh(); _loadAd(); }
-  @override
-  void dispose() { _ad?.dispose(); super.dispose(); }
-
-  Future<void> _refresh() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
-    try {
-      final rows = await Future.wait([
-        Supabase.instance.client.from('ad_coin_wallets').select('balance').eq('user_id', user.id).maybeSingle(),
-        Supabase.instance.client.from('user_video_credits').select('balance').eq('user_id', user.id).maybeSingle(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _adCoins = (rows[0]?['balance'] as num?)?.toInt() ?? 0;
-        _videoCoins = (rows[1]?['balance'] as num?)?.toInt() ?? 0;
-      });
-    } catch (_) { if (mounted) setState(() => _error = 'Could not load coin balances.'); }
-  }
-
-  void _loadAd() {
-    if (_loading || _ad != null) return;
-    _loading = true;
-    RewardedAd.load(
-      adUnitId: _testRewardedAdUnit,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          _loading = false;
-          if (!mounted) { ad.dispose(); return; }
-          setState(() { _ad = ad; _error = null; });
-        },
-        onAdFailedToLoad: (error) {
-          _loading = false;
-          if (mounted) setState(() => _error = 'Ad unavailable right now. Please try again.');
-        },
-      ),
-    );
-  }
-
-  Future<void> _grantTestAdCoin() async {
-    final id = '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
-    try {
-      await Supabase.instance.client.rpc('claim_ad_coin', params: {'p_transaction_id': id});
-      await _refresh();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('1 Ad Coin added for the completed test ad.')),
-        );
-      }
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Ad completed, but the coin could not be credited. Please refresh.');
-    }
-  }
-
-  void _watchAd() {
-    final ad = _ad;
-    if (ad == null || _showing) { _loadAd(); return; }
-    setState(() { _showing = true; _ad = null; _error = null; });
-    ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (ad) { ad.dispose(); if (mounted) setState(() => _showing = false); _loadAd(); },
-      onAdFailedToShowFullScreenContent: (ad, error) {
-        ad.dispose();
-        if (mounted) {
-          setState(() { _showing = false; _error = 'Ad could not be shown. Please try again.'; });
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ad could not be shown. No coin was awarded.')));
-        }
-        _loadAd();
-      },
-    );
-    ad.show(onUserEarnedReward: (ad, reward) { _grantTestAdCoin(); });
-  }
-
-  Future<void> _convert() async {
-    if (_adCoins < 100 || _converting) return;
-    setState(() { _converting = true; _error = null; });
-    try {
-      final result = await Supabase.instance.client.rpc('convert_ad_coins_to_video_credits');
-      await _refresh();
-      final data = Map<String, dynamic>.from(result as Map);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('100 Ad Coins converted into 5 Video Coins. Remaining: ${data['ad_coins_balance']} Ad Coins; Video balance: ${data['video_coins_balance']}.'),
-        ));
-      }
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Conversion failed. You need at least 100 Ad Coins.');
-    } finally { if (mounted) setState(() => _converting = false); }
-  }
-
-  @override
-  Widget build(BuildContext context) => Card(
-    color: const Color(0xFF111F2B),
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Row(children: [
-          Icon(Icons.ondemand_video, color: Color(0xFFFFD479)),
-          SizedBox(width: 8),
-          Expanded(child: Text('Watch Ads & Earn Coins', style: TextStyle(fontWeight: FontWeight.bold))),
-        ]),
-        const SizedBox(height: 8),
-        const Text('Watch one complete rewarded ad and earn 1 Ad Coin.', style: TextStyle(color: Colors.white70, fontSize: 12)),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: _coinTile('Ad Coins', _adCoins, Icons.play_circle_outline)),
-          const SizedBox(width: 8),
-          Expanded(child: _coinTile('Video Coins', _videoCoins, Icons.movie_creation_outlined)),
-        ]),
-        const SizedBox(height: 10),
-        ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(
-          value: (_adCoins % 100) / 100, minHeight: 7, backgroundColor: Colors.white12, color: const Color(0xFF55DCCB),
-        )),
-        const SizedBox(height: 7),
-        const Text('100 Ad Coins = 5 Video Coins', style: TextStyle(color: Color(0xFFFFD479), fontWeight: FontWeight.w700, fontSize: 12)),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            onPressed: _showing ? null : _ad == null ? _loadAd : _watchAd,
-            icon: const Icon(Icons.play_arrow),
-            label: Text(_showing ? 'Ad running…' : _ad == null ? (_loading ? 'Loading ad…' : 'Retry ad') : 'Watch ad · +1'),
-          )),
-          const SizedBox(width: 8),
-          Expanded(child: FilledButton(
-            onPressed: _adCoins >= 100 && !_converting ? _convert : null,
-            child: Text(_converting ? 'Converting…' : 'Convert 100 → 5'),
-          )),
-        ]),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 11))),
-        const SizedBox(height: 5),
-        const Text('Only a completed rewarded ad earns a coin. Every 100 Ad Coins can be exchanged for 5 AI Video Coins.', style: TextStyle(color: Colors.white38, fontSize: 10)),
-      ]),
-    ),
-  );
-
-  Widget _coinTile(String label, int value, IconData icon) => Container(
-    padding: const EdgeInsets.all(11),
-    decoration: BoxDecoration(color: const Color(0xFF192A35), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFF31535A))),
-    child: Row(children: [
-      Icon(icon, color: const Color(0xFF55DCCB), size: 19),
-      const SizedBox(width: 7),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$value', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-        Text(label, style: const TextStyle(fontSize: 10, color: Colors.white60)),
-      ])),
-    ]),
   );
 }
 

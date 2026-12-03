@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:image/image.dart' as img;
 import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +19,25 @@ import 'video_export_options.dart';
 
 const _gold = Color(0xFFFFD479);
 const _panel = Color(0xFF111F2B);
+
+
+Future<String?> exportPreviewAtSocialSize({required BuildContext context, required GlobalKey previewKey}) async {
+  final settings = await showVideoExportSettingsDialog(context);
+  if (settings == null || !context.mounted) return null;
+  final boundary = previewKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+  if (boundary == null) throw Exception('Photo preview is not ready.');
+  final image = await boundary.toImage(pixelRatio: 2);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  if (data == null) throw Exception('Could not render the photo.');
+  final decoded = img.decodeImage(data.buffer.asUint8List());
+  if (decoded == null) throw Exception('Could not process the photo preview.');
+  final resized = img.copyResize(decoded, width: settings.width, height: settings.height);
+  final path = await LocalDownloads.saveImageBytes(img.encodePng(resized));
+  await Gal.requestAccess();
+  await Gal.putImage(path);
+  return path;
+}
 
 class ProPhotoEditorScreen extends StatefulWidget {
   const ProPhotoEditorScreen({super.key});

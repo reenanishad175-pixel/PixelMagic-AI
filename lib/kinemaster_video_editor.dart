@@ -52,6 +52,13 @@ class _KineMasterVideoEditorScreenState
   String? _error;
   ClipTransitionType _transitionType = ClipTransitionType.dissolve;
   Duration _transitionDuration = const Duration(milliseconds: 650);
+  String? _overlayVideoPath;
+  bool _useGreenScreen = false;
+  double _overlaySizeFactor = 0.30;
+  _OverlayCorner _overlayCorner = _OverlayCorner.topRight;
+  double _playbackSpeed = 1.0;
+  VideoSpeedRamp? _speedRamp;
+  bool _reverseVideo = false;
 
   static const _intensityLevels = [0.2, 0.4, 0.6, 0.8, 1.0];
 
@@ -1006,3 +1013,5 @@ class _ClipPreviewerState extends State<_ClipPreviewer> {
     );
   }
 }
+
+enum _OverlayCorner { topLeft, topRight, bottomLeft, bottomRight }

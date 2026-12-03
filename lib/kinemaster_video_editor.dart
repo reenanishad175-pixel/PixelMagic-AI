@@ -456,12 +456,12 @@ class _KineMasterVideoEditorScreenState
       var originalVolume = 1.0;
       for (final track in selectedAudio) {
         if (track.volumeBalance > 0) {
-          originalVolume = (1 - track.volumeBalance).clamp(0.0, 1.0);
+          originalVolume = (1 - track.volumeBalance).clamp(0.0, 1.0).toDouble();
         }
       }
       final renderedAudioTracks = <VideoAudioTrack>[];
       for (final track in selectedAudio) {
-        final audioPath = await track.audio.safeFilePath();
+        final audioPath = track.audio.file!.path;
         final overlayVolume = track.volumeBalance < 0
             ? track.volume * (1 + track.volumeBalance)
             : track.volume;

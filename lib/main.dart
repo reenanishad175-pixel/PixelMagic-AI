@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'pro_editors.dart';
+import 'kinemaster_video_editor.dart';
 import 'local_downloads.dart';
 import 'local_background_remover.dart';
 import 'pixelmagic_ai_studio.dart';
@@ -636,7 +637,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _featureTile(context, 'Background Remover', 'Remove photo background', Icons.layers_clear_rounded, const Color(0xFFFFB86B), () => const BackgroundRemoverScreen()),
           _featureTile(context, 'Photo & Video Compressor', 'Reduce media size', Icons.compress_rounded, const Color(0xFF60A5FA), () => const MediaCompressorScreen()),
           _featureTile(context, 'Photo Editor', 'Edit and enhance photos', Icons.tune_rounded, const Color(0xFFF472B6), () => const ProPhotoEditorScreen()),
-          _featureTile(context, 'Video Editor', 'Edit your videos', Icons.movie_creation_rounded, const Color(0xFF4ADE80), () => const ProVideoEditorScreen()),
+          _featureTile(context, 'Video Editor', 'Edit your videos', Icons.movie_creation_rounded, const Color(0xFF4ADE80), () => const KineMasterVideoEditorScreen()),
         ],
       ),
     ],

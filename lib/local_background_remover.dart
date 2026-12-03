@@ -42,7 +42,7 @@ class BackgroundRemoverScreen extends StatefulWidget {
 
 class _BackgroundRemoverScreenState extends State<BackgroundRemoverScreen> {
   final _picker = ImagePicker();
-  final _segmenter = SelfieSegmenter(mode: SegmenterMode.single, enableRawSizeMask: true);
+  final _segmenter = SelfieSegmenter(mode: SegmenterMode.single, enableRawSizeMask: false);
   XFile? _source;
   Uint8List? _result;
   bool _working = false;
@@ -51,7 +51,7 @@ class _BackgroundRemoverScreenState extends State<BackgroundRemoverScreen> {
   String? _error;
 
   Future<void> _choose() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 100);
+    final picked = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 2048, maxHeight: 2048, imageQuality: 92);
     if (picked == null || !mounted) return;
     setState(() { _source = picked; _result = null; _error = null; _showOriginal = false; });
     await _remove();
@@ -64,7 +64,10 @@ class _BackgroundRemoverScreenState extends State<BackgroundRemoverScreen> {
     try {
       final input = InputImage.fromFile(File(file.path));
       final mask = await _segmenter.processImage(input);
-      if (mask == null) throw Exception('Person was not detected clearly. Try a photo with one person and good lighting.');
+      if (mask == null) throw Exception('इस फोटो में व्यक्ति साफ़ नहीं दिख रहा। एक व्यक्ति वाली साफ़ और अच्छी रोशनी की फोटो चुनें।');
+      if (mask.width <= 0 || mask.height <= 0 || mask.confidences.length != mask.width * mask.height) {
+        throw Exception('फोटो का background mask सही नहीं बन पाया। कृपया दूसरी फोटो चुनें।');
+      }
       final bytes = await File(file.path).readAsBytes();
       final result = await compute(_applyPersonMask, {
         'bytes': bytes,

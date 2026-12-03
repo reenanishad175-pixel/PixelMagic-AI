@@ -374,6 +374,183 @@ class _KineMasterVideoEditorScreenState
   }
 
 
+
+  Future<void> _chooseOverlayVideo() async {
+    final picked = await _picker.pickVideo(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _overlayVideoPath = picked.path;
+      _useGreenScreen = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Overlay video added for picture-in-picture.')),
+    );
+  }
+
+  void _showOverlayControls() {
+    if (_overlayVideoPath == null) {
+      _chooseOverlayVideo();
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _editorPanel,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Video Overlay / Chroma Key',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                SwitchListTile(
+                  value: _useGreenScreen,
+                  title: const Text('Remove green screen'),
+                  subtitle: const Text('Transparent green area reveals the main video'),
+                  onChanged: (value) => refreshSheet(() => setState(() => _useGreenScreen = value)),
+                ),
+                Row(
+                  children: [
+                    const Text('Overlay size'),
+                    Expanded(
+                      child: Slider(
+                        min: 0.15,
+                        max: 0.60,
+                        divisions: 9,
+                        value: _overlaySizeFactor,
+                        onChanged: (value) => refreshSheet(() => setState(() => _overlaySizeFactor = value)),
+                      ),
+                    ),
+                    Text((_overlaySizeFactor * 100).round().toString() + '%'),
+                  ],
+                ),
+                DropdownButton<_OverlayCorner>(
+                  value: _overlayCorner,
+                  isExpanded: true,
+                  items: _OverlayCorner.values.map((corner) => DropdownMenuItem(
+                    value: corner,
+                    child: Text(corner.name),
+                  )).toList(),
+                  onChanged: (value) {
+                    if (value != null) refreshSheet(() => setState(() => _overlayCorner = value));
+                  },
+                ),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        _chooseOverlayVideo();
+                      },
+                      icon: const Icon(Icons.video_library),
+                      label: const Text('Change video'),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _overlayVideoPath = null;
+                          _useGreenScreen = false;
+                        });
+                        Navigator.pop(sheetContext);
+                      },
+                      child: const Text('Remove overlay'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  VideoSpeedRamp _speedPreset(String name) {
+    switch (name) {
+      case 'Speed up':
+        return const VideoSpeedRamp([
+          VideoSpeedRampPoint(position: 0, speed: 1),
+          VideoSpeedRampPoint(position: 0.35, speed: 1),
+          VideoSpeedRampPoint(position: 0.70, speed: 3),
+          VideoSpeedRampPoint(position: 1, speed: 3),
+        ]);
+      case 'Slow motion':
+        return const VideoSpeedRamp([
+          VideoSpeedRampPoint(position: 0, speed: 1),
+          VideoSpeedRampPoint(position: 0.35, speed: 0.25),
+          VideoSpeedRampPoint(position: 0.70, speed: 0.25),
+          VideoSpeedRampPoint(position: 1, speed: 1),
+        ]);
+      case 'Montage':
+        return const VideoSpeedRamp([
+          VideoSpeedRampPoint(position: 0, speed: 2),
+          VideoSpeedRampPoint(position: 0.35, speed: 0.5),
+          VideoSpeedRampPoint(position: 0.65, speed: 2),
+          VideoSpeedRampPoint(position: 1, speed: 1),
+        ]);
+      default:
+        return const VideoSpeedRamp([
+          VideoSpeedRampPoint(position: 0, speed: 1),
+          VideoSpeedRampPoint(position: 0.5, speed: 0.35),
+          VideoSpeedRampPoint(position: 1, speed: 2.5),
+        ]);
+    }
+  }
+
+  void _showSpeedOptions() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _editorPanel,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.68,
+          child: ListView(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Speed & Speed Ramp', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+              for (final speed in [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 8.0])
+                ListTile(
+                  leading: Icon(_playbackSpeed == speed && _speedRamp == null ? Icons.check_circle : Icons.speed),
+                  title: Text(speed.toString() + '×'),
+                  subtitle: Text(speed < 1 ? 'Slow motion' : speed > 1 ? 'Fast motion' : 'Normal speed'),
+                  onTap: () {
+                    setState(() {
+                      _playbackSpeed = speed;
+                      _speedRamp = null;
+                    });
+                    Navigator.pop(sheetContext);
+                  },
+                ),
+              const Divider(),
+              for (final name in ['Speed up', 'Slow motion', 'Montage', 'Hero ramp'])
+                ListTile(
+                  leading: const Icon(Icons.show_chart),
+                  title: Text(name),
+                  subtitle: const Text('Variable speed curve with smooth ramps'),
+                  onTap: () {
+                    setState(() {
+                      _playbackSpeed = 1;
+                      _speedRamp = _speedPreset(name);
+                    });
+                    Navigator.pop(sheetContext);
+                  },
+                ),
+              SwitchListTile(
+                value: _reverseVideo,
+                title: const Text('Reverse video'),
+                onChanged: (value) => setState(() => _reverseVideo = value),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _addMusicTrack() async {
     final result = await FilePicker.platform.pickFiles(type: FileType.audio);
     final path = result?.files.single.path;

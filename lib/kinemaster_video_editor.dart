@@ -605,6 +605,17 @@ class _KineMasterVideoEditorScreenState
         onMuteToggle: (muted) => _audioPlayer.setVolume(muted ? 0 : 1),
         onStartTimeChange: (position) => _audioPlayer.seek(position),
         onBalanceChange: _balanceAudio,
+        onBuildWaveformSelector: (audio, videoDuration, onStartTimeChanged) {
+          return AudioWaveform.interactive(
+            config: WaveformConfigs(
+              video: EditorVideo.file(audio.audio.file!.path),
+              resolution: WaveformResolution.medium,
+            ),
+            currentPosition: audio.startTime ?? Duration.zero,
+            onSeek: onStartTimeChanged,
+            style: const WaveformStyle(height: 58),
+          );
+        },
       );
 
   Future<void> _generateVideo(CompleteParameters parameters) async {

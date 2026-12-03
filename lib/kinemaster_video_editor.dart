@@ -374,6 +374,7 @@ class _KineMasterVideoEditorScreenState
     try {
       await _audioPlayer.setSourceDeviceFile(path);
       final duration = await _audioPlayer.getDuration() ?? Duration.zero;
+      if (!mounted) return;
       _audioTracks.add(
         AudioTrack(
           id: 'audio-' + DateTime.now().microsecondsSinceEpoch.toString(),

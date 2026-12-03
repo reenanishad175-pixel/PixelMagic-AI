@@ -63,9 +63,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(task=='image')return;
   setState((){quoteLoading=true;quoteError=null;videoQuote=null;});
   try{
-   final raw=task=='edit_video'
-    ?await _call({'task':'magic_hour','action':'estimate_edit_quote','video_kind':'edit_video','model':modelId,'duration':duration,'resolution':resolution})
-    :await Supabase.instance.client.rpc('quote_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});
+   final raw=await Supabase.instance.client.rpc('quote_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});
    if(mounted)setState(()=>videoQuote=Map<String,dynamic>.from(raw as Map));
   }catch(e){if(mounted)setState(()=>quoteError=e.toString().replaceFirst('Exception: ',''));}
   finally{if(mounted)setState(()=>quoteLoading=false);}
@@ -79,7 +77,6 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
  Future<void> _generate() async {
   if(busy||prompt.text.trim().length<3)return;
   if(task=='photo'&&photo==null){setState(()=>error='पहले photo चुनें।');return;}
-  if(task=='edit_video'&&videoFile==null){setState(()=>error='पहले edit करने के लिए video चुनें।');return;}
   setState(() { busy=true; error=null; imageUrl=null; imageBytes=null; stage='Secure request तैयार हो रही है…'; });
   await player?.dispose();player=null;String? requestTask;String? videoCreditReservation;
   try{
@@ -88,18 +85,18 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
     else{setState(()=>stage='Photo upload और edit…');final signed=await _upload(photo!,'edit_photo');final r=await _call({'task':'image_edit','prompt':prompt.text.trim(),'image_url':signed});final id=r['request_id']?.toString();if(id==null)throw Exception('Photo editor ने request ID नहीं लौटाई।');await _pollFal(id,'image_edit');}
     return;
    }
-   final isPhoto=task=='photo',isEdit=task=='edit_video';
+   final isPhoto=task=='photo';
    String? mediaUrl;
    if(isPhoto){setState(()=>stage='Photo secure storage में upload हो रहा है…');mediaUrl=await _upload(photo!,'reel_photo');}
    requestTask=model.provider=='magic_hour'?'magic_hour':'fal_video';
    final body=<String,dynamic>{'task':requestTask,'model':modelId,'prompt':prompt.text.trim(),'duration':duration,'resolution':resolution,'video_kind':isPhoto?'photo':'text'};
-   if(isPhoto)body['image_url']=mediaUrl;if(requestTask=='magic_hour'&&!isEdit)body['audio']=useAudio;if(isEdit){if(model.provider!='magic_hour')throw Exception('Existing video editing के लिए Magic Hour model चुनें।');body['video_url']=mediaUrl;}
-   final reserve=isEdit?await _call({'task':'magic_hour','action':'reserve_edit_credit','video_kind':'edit_video','model':modelId,'duration':duration,'resolution':resolution}):await Supabase.instance.client.rpc('reserve_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');if(mounted)setState(()=>stage='${reserveData['coins_reserved']} Video Coins reserve हुए · अंतिम कीमत ₹${reserveData['charge_inr']}…');
+   if(isPhoto)body['image_url']=mediaUrl;if(requestTask=='magic_hour')body['audio']=useAudio;
+   final reserve=await Supabase.instance.client.rpc('reserve_video_credit',params:{'p_model_id':modelId,'p_duration_seconds':duration,'p_resolution':resolution,'p_audio':useAudio});final reserveData=Map<String,dynamic>.from(reserve as Map);videoCreditReservation=reserveData['reservation_id']?.toString();if(videoCreditReservation==null)throw Exception('Video Coin reservation failed.');if(mounted)setState(()=>stage='${reserveData['coins_reserved']} Video Coins reserve हुए · अंतिम कीमत ₹${reserveData['charge_inr']}…');
    final submitted=await _call(body);final id=submitted['request_id']?.toString();if(id==null||id.isEmpty)throw Exception('Provider ने request ID नहीं लौटाई।');
    Map<String,dynamic>? s;
-   for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}
+   for(var i=0;i<180;i++){await Future.delayed(const Duration(seconds:4));s=await _call({'task':requestTask,'action':'status','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':'text'});final st=(s['status']??'').toString().toUpperCase();if(st=='COMPLETED'||st=='COMPLETE')break;if(st=='FAILED'||st=='ERROR'||st=='CANCELLED')throw Exception(s['error']?.toString()??'Video generation failed.');if(mounted)setState(()=>stage='AI Reel बन रही है… '+(i+1).toString()+'/180');}
    if(!['COMPLETED','COMPLETE'].contains((s?['status']??'').toString().toUpperCase()))throw Exception('Generation timeout. बाद में फिर कोशिश करें।');
-   final result=await _call({'task':requestTask,'action':'result','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':isEdit?'edit_video':'text'});
+   final result=await _call({'task':requestTask,'action':'result','request_id':id,'model':modelId,'video_kind':isPhoto?'photo':'text'});
    final url=requestTask=='magic_hour'?result['video_url']?.toString():(result['video'] is Map?result['video']['url']?.toString():null);
    if(url==null||url.isEmpty)throw Exception('Generated video URL नहीं मिला।');
    await Supabase.instance.client.rpc('complete_video_credit',params:{'p_reservation_id':videoCreditReservation});videoCreditReservation=null;
@@ -129,7 +126,7 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
   if(saving)return;final bytes=imageBytes;final url=imageUrl??(player!=null?player!.dataSource:null);if(bytes==null&&url==null)return;setState(()=>saving=true);
   try{final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/PixelMagicDownloads');if(!await folder.exists())await folder.create(recursive:true);final ext=bytes!=null?imageExt:imageUrl!=null?'png':'mp4';final path=folder.path+'/PixelMagic_AI_'+DateTime.now().millisecondsSinceEpoch.toString()+'.'+ext;if(bytes!=null){await File(path).writeAsBytes(bytes,flush:true);}else if(await File(url!).exists()){await File(url!).copy(path);}else{final req=await HttpClient().getUrl(Uri.parse(url!));final res=await req.close();if(res.statusCode<200||res.statusCode>=300)throw Exception('Download failed.');await res.pipe(File(path).openWrite());}await LocalDownloads.registerFile(path,mediaType:(ext=='png'||ext=='jpg')?'image':'video');var ok=false;try{await Gal.requestAccess();if(ext=='png'||ext=='jpg'){await Gal.putImage(path);}else{await Gal.putVideo(path);}ok=true;}catch(_){}if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Gallery और PixelMagic Downloads में save हो गया।':'PixelMagic Downloads में save हो गया।')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Save failed: '+e.toString())));}finally{if(mounted)setState(()=>saving=false);}
  }
- void _setTask(String v){if(busy)return;setState(() { task=v; error=null; imageUrl=null; imageBytes=null; photo=null; videoFile=null; backgroundVideo=null; player?.dispose(); player=null; if(v=='edit_video'&&!['ltx-2.5','wan-3.0','kling-4.0'].contains(modelId)){modelId='ltx-2.5';duration=5;resolution='480p';} if(v!='edit_video'&&modelId=='kling-4.0'){modelId='ltx-2.5';duration=5;resolution='480p';} });if(v!='image')_refreshQuote();}
+ void _setTask(String v){if(busy||!['image','text','photo'].contains(v))return;setState(() { task=v; error=null; imageUrl=null; imageBytes=null; photo=null; backgroundVideo=null; player?.dispose(); player=null; });if(v!='image')_refreshQuote();}
  @override void dispose(){prompt.dispose();player?.dispose();super.dispose();}
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('AI Creative Studio')),body:ListView(padding:const EdgeInsets.all(16),children:[
   const Text('Create with AI',style:TextStyle(fontSize:23,fontWeight:FontWeight.bold)),
@@ -139,19 +136,17 @@ class _PixelMagicAiStudioState extends State<PixelMagicAiStudio> {
    ChoiceChip(avatar:const Icon(Icons.image_outlined,size:18),label:const Text('Generate Image · Text to Image'),selected:task=='image',onSelected:busy?null:(_)=>_setTask('image')),
    ChoiceChip(avatar:const Icon(Icons.movie_outlined,size:18),label:const Text('Text to Reel'),selected:task=='text',onSelected:busy?null:(_)=>_setTask('text')),
    ChoiceChip(avatar:const Icon(Icons.photo_camera_back,size:18),label:const Text('Photo to Reel'),selected:task=='photo',onSelected:busy?null:(_)=>_setTask('photo')),
-   ChoiceChip(avatar:const Icon(Icons.video_settings,size:18),label:const Text('Edit Existing Video'),selected:task=='edit_video',onSelected:busy?null:(_)=>_setTask('edit_video')),
   ]),
   if(task=='image')...[
    const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:_pickPhoto,icon:const Icon(Icons.add_photo_alternate),label:Text(photo==null?'अपनी photo upload करके edit करें (optional)':'Photo selected · Change')),
    if(photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
    const Text('Photo upload नहीं करेंगे तो Cloudflare FLUX.1 से नई image बनेगी।',style:TextStyle(fontSize:12,color:Colors.white60)),
   ],
-  if(task=='photo'||task=='edit_video')...[
-   const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:(task=='photo'?_pickPhoto:_pickVideo),icon:Icon(task=='photo'?Icons.add_photo_alternate:Icons.video_file),label:Text(task=='photo'?(photo==null?'Photo चुनें':'Photo selected · Change'):(videoFile==null?'Edit करने के लिए video चुनें':'Video selected · Change'))),
+  if(task=='photo')...[
+   const SizedBox(height:14),OutlinedButton.icon(onPressed:busy?null:_pickPhoto,icon:const Icon(Icons.add_photo_alternate),label:Text(photo==null?'Photo चुनें':'Photo selected · Change')), 
    if(task=='photo'&&photo!=null)ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(photo!.path),height:200,fit:BoxFit.contain)),
    if(task=='photo')OutlinedButton.icon(onPressed:busy?null:_pickBackgroundVideo,icon:const Icon(Icons.video_library_outlined),label:Text(backgroundVideo==null?'Background video upload (optional)':'Background video selected · Change')),
    if(task=='photo'&&backgroundVideo!=null)Text(backgroundVideo!.name,style:const TextStyle(color:Colors.white70,fontSize:12)),
-   if(task=='edit_video'&&videoFile!=null)Text(videoFile!.name,style:const TextStyle(color:Colors.white70)),
   ],
   if(task!='image')...[
    const SizedBox(height:14),const Text('AI Model',style:TextStyle(fontWeight:FontWeight.w700)),

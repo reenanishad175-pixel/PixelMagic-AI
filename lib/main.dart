@@ -22,15 +22,30 @@ const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await MobileAds.instance.initialize();
+
+  String? startupError;
   if (supabaseKey.isNotEmpty) {
-    await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+    try {
+      await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+    } catch (e) {
+      startupError = 'Supabase initialization failed: $e';
+    }
   }
-  runApp(const PixelMagicApp());
+
+  // Ads are optional; an ad SDK initialization failure must never prevent
+  // the main application from starting.
+  try {
+    await MobileAds.instance.initialize();
+  } catch (_) {
+    // Continue without ads. The app's core features remain available.
+  }
+
+  runApp(PixelMagicApp(startupError: startupError));
 }
 
 class PixelMagicApp extends StatelessWidget {
-  const PixelMagicApp({super.key});
+  final String? startupError;
+  const PixelMagicApp({super.key, this.startupError});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -47,7 +62,7 @@ class PixelMagicApp extends StatelessWidget {
         border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14))),
       ),
     ),
-    home: supabaseKey.isEmpty ? const SetupScreen() : const AuthGate(),
+    home: startupError != null\n        ? StartupErrorScreen(message: startupError!)\n        : supabaseKey.isEmpty ? const SetupScreen() : const AuthGate(),
   );
 }
 
@@ -79,6 +94,32 @@ class PixelMagicLogo extends StatelessWidget {
       ]),
     ]);
   }
+}
+
+class StartupErrorScreen extends StatelessWidget {
+  final String message;
+  const StartupErrorScreen({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const PixelMagicLogo(size: 76),
+            const SizedBox(height: 18),
+            const Text('PixelMagic AI', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            const Text('App startup could not finish. Please check your internet connection and reopen the app.', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class SetupScreen extends StatelessWidget {

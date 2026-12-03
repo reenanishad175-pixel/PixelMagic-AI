@@ -503,7 +503,8 @@ class _KineMasterVideoEditorScreenState
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: _editorPanel,
-      builder: (sheetContext) => SafeArea(
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) => SafeArea(
         child: SizedBox(
           height: MediaQuery.sizeOf(sheetContext).height * 0.68,
           child: ListView(
@@ -542,10 +543,11 @@ class _KineMasterVideoEditorScreenState
               SwitchListTile(
                 value: _reverseVideo,
                 title: const Text('Reverse video'),
-                onChanged: (value) => setState(() => _reverseVideo = value),
+                onChanged: (value) => refreshSheet(() => setState(() => _reverseVideo = value)),
               ),
             ],
           ),
+        ),
         ),
       ),
     );
